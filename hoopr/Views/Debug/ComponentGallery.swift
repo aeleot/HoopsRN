@@ -419,11 +419,13 @@ private struct Cards: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .cardChrome()
 
-            StatsScoreboard(stats: HomeViewModel.scoreboardStats(
+            YourGameGrid(stats: HomeViewModel.yourGame(
                 completedCount: 12,
-                runsThisWeek: 2,
-                streak: 3,
-                lastCompletedText: "2 days ago",
+                completedGames: [],
+                userId: nil,
+                courts: [],
+                origin: LocationService.homeLocation,
+                squad: nil,
                 squadStanding: nil
             ))
 
@@ -438,7 +440,7 @@ private struct Cards: View {
                         .padding(.vertical, Spacing.md)
                 }
             }
-            Caption("cardChrome, StatsScoreboard, ErrorBanner, DividedRows")
+            Caption("cardChrome, YourGameGrid on ScoreboardHousing, ErrorBanner, DividedRows")
         }
     }
 }

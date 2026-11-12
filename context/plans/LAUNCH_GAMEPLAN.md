@@ -684,8 +684,8 @@ setting value is seen at least once across the day:
 |---|---|---|
 | UI-01 | Rotate the phone on every tab and with every sheet open | Nothing rotates. |
 | UI-02 | Every tab, onboarding and the new sheets: light and dark, default and `.accessibility3` text | No clipped or cut-off text. The inbox's sent-request row and the Profile header are fixed. |
-| UI-03 | **VoiceOver sweep:** every item in `gaps/ACCESSIBILITY.md`'s "Still to do", plus onboarding, report, block and delete | Everything has a label, the reading order makes sense, and the scoreboard stops rotating under VoiceOver. |
-| UI-04 | Reduce Motion: the squad push, the scoreboard and the calendar | The calmer motion versions are used. |
+| UI-03 | **VoiceOver sweep:** every item in `gaps/ACCESSIBILITY.md`'s "Still to do", plus onboarding, report, block and delete | Everything has a label, the reading order makes sense, and Home's cards read as described in `UI_SHELL.md` (the scoreboard that rotated is gone). |
+| UI-04 | Reduce Motion: the squad push, the calendar, Home's week and badge cards | The calmer motion versions are used; nothing on Home rotates (the scoreboard went 2026-11-11). |
 | UI-05 | Smallest and largest screens (17e and 17 Pro Max simulators): every tab and onboarding | Nothing overlaps. Buttons are at least 44pt. |
 | UI-06 | Haptics (phone only) | They fire where they're designed to. |
 | UI-07 | Profile → Privacy, Terms, Support | Each opens the right page or a mail draft. |

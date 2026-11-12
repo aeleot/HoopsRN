@@ -15,13 +15,12 @@ import Foundation
 /// `UserProfileService.refreshStats`. `HomeViewModel` is where both services
 /// are already held for the subscriptions below, so that's the trigger point
 /// rather than a new dependency between the two services themselves.
-/// Wraps the three profile fields the stats subscription cares about so
+/// Wraps the two profile fields the stats subscription cares about so
 /// `.removeDuplicates()` has something `Equatable` to compare — bare Swift
 /// tuples aren't.
 private struct ProfileStats: Equatable {
     let count: Int
     let streak: Int
-    let lastCompletedAt: Date?
 }
 
 @MainActor
@@ -40,29 +39,28 @@ final class HomeViewModel: ObservableObject {
         let record: SeasonGame.Record
     }
 
-    /// One panel of Home's stats scoreboard (`StatsScoreboard`).
+    /// One cell of Home's "Your game" grid (`YourGameGrid`).
     ///
-    /// Words and numbers only: which symbol and which type size a panel takes
+    /// Words and numbers only: which symbol and which type size a cell takes
     /// is the view's, by `kind`.
-    nonisolated struct ScoreboardStat: Identifiable, Equatable {
-        enum Kind: Hashable {
-            case thisWeek
+    nonisolated struct GameStat: Identifiable, Equatable {
+        enum Kind: Hashable, CaseIterable {
+            case runs
+            case courts
+            case hosted
             case squad
-            case streak
-            case total
-            case lastRun
         }
 
         let kind: Kind
         let label: String
         let value: String
-        /// Set beside the value, smaller — "runs", "wks". `nil` where the
-        /// value says it all ("Sep 24", a record).
-        let unit: String?
-        /// What VoiceOver says. "3 wks" is read as letters; "3 week streak" isn't.
+        /// The line under the number — "runs in all", "10 nearby to try", the
+        /// squad's name.
+        let detail: String
+        /// What VoiceOver says for the cell.
         let spoken: String
-        /// The squad and its record, for the crest and the record's dash.
-        /// Only on the squad panel.
+        /// The squad and its record, for the crest and the record's dash. Only
+        /// on the squad cell, and only once its results have loaded.
         let standing: SquadStanding?
 
         var id: Kind { kind }
@@ -93,43 +91,41 @@ final class HomeViewModel: ObservableObject {
     /// are here" marker can never come from two different fixes.
     @Published private(set) var previewOrigin: CLLocationCoordinate2D = LocationService.homeLocation
 
-    /// Friend requests waiting on you. Only incoming ones count — a request
-    /// you sent isn't yours to answer.
-    @Published private(set) var incomingRequestCount = 0
-
-    /// The stored profile name, or a neutral fallback while the first snapshot
-    /// is in flight. Matches the greeting the floating header used to carry.
-    @Published private(set) var greetingName = "there"
-
     /// Whether the signed-in user hosts `nextRun`, and whether they're only
     /// waitlisted on it, so the card badges it the same way `GameCard` does on
     /// the runs list rather than inventing a second vocabulary.
     @Published private(set) var isHostingNextRun = false
     @Published private(set) var isWaitlistedOnNextRun = false
 
-    /// The one historical note on this screen — sourced from the profile
-    /// snapshot, not computed here. All three default to the "no history yet"
-    /// values (`0`/`0`/`"—"`) until the first `refreshStats` write lands, and
-    /// reset to them again on sign-out.
+    /// The lifetime run count and the streak — sourced from the profile
+    /// snapshot, not computed here. Both default to `0` until the first
+    /// `refreshStats` write lands, and reset to it again on sign-out.
     @Published private(set) var completedGameCount = 0
     @Published private(set) var participationStreak = 0
-    @Published private(set) var lastCompletedText = "—"
 
-    /// Completed runs in the current ISO week — the scoreboard's "Done this
-    /// week".
-    /// Off the same `completedGames` snapshot the stats are recalculated from,
-    /// on the streak's calendar (`Game.completedThisWeek`).
-    @Published private(set) var runsThisWeek = 0
+    /// "This week": the Monday-to-Sunday strip and the done and booked counts,
+    /// on your local calendar by scheduled day (`WeekProgress`). Off the
+    /// `completedGames` and `queuedGames` snapshots already held — no read.
+    @Published private(set) var week: WeekProgress = .empty
+
+    /// How many runs a week you're aiming for. On this device only
+    /// (`WeeklyGoalStore`).
+    @Published private(set) var weeklyGoal: Int
 
     /// Your squad and its record, once the season's results have loaded — the
-    /// scoreboard's one confirmed number. `nil` with no squad, and until the
+    /// grid's one confirmed number. `nil` with no squad, and until the
     /// listener answers, so a "0–0" never flashes at a squad that has a record.
     @Published private(set) var squadStanding: SquadStanding?
 
-    /// The scoreboard's panels, in the order they take turns. Empty for a
-    /// brand-new account with no squad, which hides the scoreboard rather than
-    /// showing it with all-zero values.
-    @Published private(set) var scoreboardStats: [ScoreboardStat] = []
+    /// "Your game": runs, courts, hosted, squad. Empty for a brand-new account
+    /// with no squad, which hides the grid rather than showing it with
+    /// all-zero values (`yourGame(…)`).
+    @Published private(set) var yourGame: [GameStat] = []
+
+    /// Every badge against your numbers, in catalog order — the "Next badge"
+    /// card and the badges sheet (`Badge`). Derived from the same inputs as
+    /// `yourGame`, in the same rebuild, so the two can't disagree.
+    @Published private(set) var badges: [BadgeProgress] = BadgeProgress.all(for: BadgeInputs())
 
     /// Whether the games listener has delivered its first snapshot.
     ///
@@ -176,15 +172,6 @@ final class HomeViewModel: ObservableObject {
         nextRun?.game.timeText ?? "—"
     }
 
-    /// Spots left, not "N / M players".
-    ///
-    /// The decision this screen supports is *can I still get on it* — one
-    /// number, not a ratio to do arithmetic on. `rosterText` stays on
-    /// `GameCard`, where the roster itself is the subject.
-    var nextRunSpotsText: String? {
-        nextRun?.game.spotsText
-    }
-
     // MARK: - Hero text rules
 
     /// **The day, time and spots rules live on `Game`**, beside `rosterText`
@@ -195,12 +182,12 @@ final class HomeViewModel: ObservableObject {
 
     /// How many courts the hot list shows. Three fits above the fold beside
     /// the other cards; the ranking below is written to take any limit.
-    static let hotCourtLimit = 3
+    nonisolated static let hotCourtLimit = 3
 
     /// How many courts the empty state's map preview frames. Enough to read
     /// as "courts around you" rather than a single pin, few enough that the
     /// frame stays a neighbourhood at the 1.5km floor.
-    static let previewCourtLimit = 5
+    nonisolated static let previewCourtLimit = 5
 
     /// What the "Tonight nearby" section shows.
     nonisolated enum NearbySection: Equatable {
@@ -231,7 +218,12 @@ final class HomeViewModel: ObservableObject {
     private let gameService: GameService
     private let userProfileService: UserProfileService
     private let seasonGameService: SeasonGameService
+    private let goalStore: WeeklyGoalStore
     private var cancellables = Set<AnyCancellable>()
+
+    /// Your squad, as `SquadService` has it — so the grid can name it while
+    /// its record is still loading. One squad per person (app-enforced).
+    private var squad: Squad?
 
     /// Where distances are measured from, read from the same seam as every
     /// other distance in the app.
@@ -250,14 +242,19 @@ final class HomeViewModel: ObservableObject {
         locationService: LocationService,
         gameService: GameService,
         userProfileService: UserProfileService,
-        friendService: FriendService,
         squadService: SquadService,
-        seasonGameService: SeasonGameService
+        seasonGameService: SeasonGameService,
+        // Optional rather than defaulted to a new store: a default argument is
+        // evaluated outside the main actor, where the store can't be built.
+        goalStore: WeeklyGoalStore? = nil
     ) {
+        let goalStore = goalStore ?? WeeklyGoalStore()
         self.courtService = courtService
         self.gameService = gameService
         self.userProfileService = userProfileService
         self.seasonGameService = seasonGameService
+        self.goalStore = goalStore
+        weeklyGoal = goalStore.goal
 
         authService.$currentUser
             .map(\.?.id)
@@ -266,29 +263,27 @@ final class HomeViewModel: ObservableObject {
             .sink { [weak self] uid in
                 self?.currentUserId = uid
                 self?.rebuildNextRun()
+                self?.rebuildYourGame()
             }
             .store(in: &cancellables)
 
-        userProfileService.$currentProfile
-            .map { $0?.userName ?? "there" }
+        goalStore.$goal
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] name in self?.greetingName = name }
+            .sink { [weak self] goal in self?.weeklyGoal = goal }
             .store(in: &cancellables)
 
-        // Its own subscription rather than folded into the greeting sink
-        // above — stats are a separate concern. The `?? 0`/`nil` defaults
-        // are load-bearing: they cover both a pre-`refreshStats` profile
-        // (the Int fields are optional until that first write) and a
-        // sign-out, which sets `currentProfile` to `nil` and must reset
-        // this card to the same "no history" defaults rather than holding
-        // onto the previous account's numbers for a frame.
+        // The lifetime count and the streak, off the profile snapshot. The
+        // `?? 0` defaults are load-bearing: they cover both a pre-`refreshStats`
+        // profile (the Int fields are optional until that first write) and a
+        // sign-out, which sets `currentProfile` to `nil` and must reset Home
+        // to the same "no history" defaults rather than holding onto the
+        // previous account's numbers for a frame.
         userProfileService.$currentProfile
             .map { profile in
                 ProfileStats(
                     count: profile?.completedGameCount ?? 0,
-                    streak: profile?.participationStreak ?? 0,
-                    lastCompletedAt: profile?.lastCompletedAt
+                    streak: profile?.participationStreak ?? 0
                 )
             }
             .removeDuplicates()
@@ -296,12 +291,11 @@ final class HomeViewModel: ObservableObject {
             .sink { [weak self] stats in
                 self?.completedGameCount = stats.count
                 self?.participationStreak = stats.streak
-                self?.lastCompletedText = Self.lastCompletedText(for: stats.lastCompletedAt)
-                self?.rebuildScoreboard()
+                self?.rebuildYourGame()
             }
             .store(in: &cancellables)
 
-        // The squad panel. One squad per person (app-enforced), so the first.
+        // The squad cell. One squad per person (app-enforced), so the first.
         // Read off the `seasonGames` listener the shell keeps pointed at your
         // squads for the whole session — no read of Home's own.
         squadService.$squads
@@ -313,18 +307,12 @@ final class HomeViewModel: ObservableObject {
                 let standing = hasLoaded
                     ? squad.map { SquadStanding(squad: $0, record: SeasonGame.record(for: $0.id, in: games)) }
                     : nil
-                if standing != self.squadStanding {
+                if standing != self.squadStanding || squad != self.squad {
+                    self.squad = squad
                     self.squadStanding = standing
-                    self.rebuildScoreboard()
+                    self.rebuildYourGame()
                 }
             }
-            .store(in: &cancellables)
-
-        friendService.$incomingRequests
-            .map(\.count)
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] count in self?.incomingRequestCount = count }
             .store(in: &cancellables)
 
         // A device fix moves the origin every distance here is measured from
@@ -340,18 +328,20 @@ final class HomeViewModel: ObservableObject {
             .sink { [weak self] _ in
                 self?.rebuildNextRun()
                 self?.rebuildNearestCourts()
+                self?.rebuildYourGame()
             }
             .store(in: &cancellables)
 
-        // The court dataset feeds both derived lists — the hot list needs the
-        // court behind each id, and the next run needs its court resolved for
-        // a name and a distance.
+        // The court dataset feeds every derived list — the hot list needs the
+        // court behind each id, the next run needs its court resolved for a
+        // name and a distance, and "Your game" counts the courts near you.
         courtService.$courts
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.rebuildNextRun()
                 self?.rebuildHotCourts()
                 self?.rebuildNearestCourts()
+                self?.rebuildYourGame()
             }
             .store(in: &cancellables)
 
@@ -363,6 +353,7 @@ final class HomeViewModel: ObservableObject {
             .sink { [weak self] queued, published in
                 self?.rebuildNextRun(queued: queued)
                 self?.rebuildHotCourts(queued: queued, published: published)
+                self?.rebuildWeek(queued: queued)
             }
             .store(in: &cancellables)
 
@@ -396,11 +387,8 @@ final class HomeViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] completedGames in
                 guard let self else { return }
-                let thisWeek = Game.completedThisWeek(in: completedGames)
-                if thisWeek != self.runsThisWeek {
-                    self.runsThisWeek = thisWeek
-                    self.rebuildScoreboard()
-                }
+                self.rebuildWeek(completed: completedGames)
+                self.rebuildYourGame(completedGames: completedGames)
                 guard let uid = self.gameService.currentUserId, !completedGames.isEmpty else {
                     return
                 }
@@ -554,127 +542,181 @@ final class HomeViewModel: ObservableObject {
         return hasHotCourts ? .list : .preview
     }
 
-    // MARK: - The scoreboard
+    // MARK: - Your game
 
-    /// The scoreboard's panels, in the order they take turns: this week, your
-    /// squad, the streak, the total, the last run.
+    /// How far a court can be and still count as "nearby to try": five miles,
+    /// a short drive — wider than the hero's distances, narrower than a metro.
+    nonisolated static let courtsToTryRadius = Distance.meters(miles: 5)
+
+    /// "Your game": four numbers, all at once (the Home redesign's decision 1 —
+    /// a static grid, not a rotating board).
     ///
-    /// **The run panels need a run.** With nothing completed, all four would be
-    /// zeros and a dash, so they are left out — the rule the stats card had —
-    /// and a squad's record is shown alone. With neither, nothing: Home hides
-    /// the scoreboard. `nonisolated static` and pure, like the rankings.
-    nonisolated static func scoreboardStats(
+    /// - **Runs** is the profile's lifetime count, as the scoreboard's Total was.
+    /// - **Courts** and **Hosted** are counted off the `completedGames`
+    ///   snapshot already held — courts by distinct `courtId`, hosted by
+    ///   `hostId`. That snapshot is capped (`GameService`'s
+    ///   `Limit.completed`, 500), so past 500 runs they count the latest 500.
+    ///   "Nearby to try" is every dataset court within `courtsToTryRadius` of
+    ///   `origin` you haven't completed a run at.
+    /// - **Squad** is the record two leaders confirmed; with no squad, a dash
+    ///   and "No squad yet".
+    ///
+    /// **The run cells need a run**, the rule the scoreboard had: with nothing
+    /// completed they'd be three zeros, so a squad's record shows alone, and
+    /// with neither the grid is hidden. A squad whose record is still loading
+    /// shows nothing until it lands, so "0–0" never flashes. `nonisolated
+    /// static` and pure, like the rankings.
+    nonisolated static func yourGame(
         completedCount: Int,
-        runsThisWeek: Int,
-        streak: Int,
-        lastCompletedText: String,
+        completedGames: [Game],
+        userId: String?,
+        courts: [Court],
+        origin: CLLocationCoordinate2D,
+        squad: Squad?,
         squadStanding: SquadStanding?
-    ) -> [ScoreboardStat] {
-        var stats: [ScoreboardStat] = []
-        let hasRuns = completedCount > 0
-
-        // **"Done this week", not "This week"** (design critique, 2026-10-09).
-        // The count is completed runs only, so beside a hero reading "Hosting
-        // tonight" a bare "This week · 0 runs" read as a contradiction. The
-        // label says what is counted; the count is unchanged. "Finished this
-        // week" was the first choice and is 140pt at the default size, where
-        // the panel beside the calendar tile has 119pt for it.
-        if hasRuns {
-            stats.append(ScoreboardStat(
-                kind: .thisWeek,
-                label: "Done this week",
-                value: "\(runsThisWeek)",
-                unit: runsThisWeek == 1 ? "run" : "runs",
-                spoken: runsThisWeek == 1 ? "1 run done this week" : "\(runsThisWeek) runs done this week",
-                standing: nil
-            ))
-        }
-
+    ) -> [GameStat] {
+        let squadCell: GameStat
         if let squadStanding {
             let record = squadStanding.record
-            stats.append(ScoreboardStat(
+            squadCell = GameStat(
                 kind: .squad,
-                label: squadStanding.squad.name,
+                label: "Squad",
                 value: record.displayText,
-                unit: nil,
-                spoken: "\(squadStanding.squad.name), "
+                detail: squadStanding.squad.name,
+                spoken: "Squad, \(squadStanding.squad.name), "
                     + SquadRecordLine.spokenRecord(wins: record.wins, losses: record.losses),
                 standing: squadStanding
-            ))
+            )
+        } else if let squad {
+            squadCell = GameStat(
+                kind: .squad,
+                label: "Squad",
+                value: "—",
+                detail: squad.name,
+                spoken: "Squad, \(squad.name), record loading",
+                standing: nil
+            )
+        } else {
+            squadCell = GameStat(
+                kind: .squad,
+                label: "Squad",
+                value: "—",
+                detail: "No squad yet",
+                spoken: "No squad yet",
+                standing: nil
+            )
         }
 
-        if hasRuns {
-            stats.append(contentsOf: [
-                ScoreboardStat(
-                    kind: .streak,
-                    label: "Streak",
-                    value: "\(streak)",
-                    unit: streak == 1 ? "wk" : "wks",
-                    spoken: streak == 1 ? "1 week streak" : "\(streak) week streak",
-                    standing: nil
-                ),
-                ScoreboardStat(
-                    kind: .total,
-                    label: "Total",
-                    value: "\(completedCount)",
-                    unit: completedCount == 1 ? "run" : "runs",
-                    spoken: completedCount == 1 ? "1 run in all" : "\(completedCount) runs in all",
-                    standing: nil
-                ),
-                ScoreboardStat(
-                    kind: .lastRun,
-                    label: "Last run",
-                    value: lastCompletedText,
-                    unit: nil,
-                    spoken: "last run \(lastCompletedText.lowercased())",
-                    standing: nil
-                ),
-            ])
+        guard completedCount > 0 else {
+            return squadStanding == nil ? [] : [squadCell]
         }
 
-        return stats
+        let tally = RunTally.make(completedGames: completedGames, userId: userId)
+        let played = tally.courtsPlayed
+        let toTry = courts.filter { court in
+            !played.contains(court.id)
+                && Distance.between(origin, court.coordinate) <= courtsToTryRadius
+        }.count
+        let hosted = tally.hosted
+
+        let runs = GameStat(
+            kind: .runs,
+            label: "Runs",
+            value: "\(completedCount)",
+            detail: completedCount == 1 ? "run in all" : "runs in all",
+            spoken: completedCount == 1 ? "Runs, 1 run in all" : "Runs, \(completedCount) runs in all",
+            standing: nil
+        )
+        let courtsCell = GameStat(
+            kind: .courts,
+            label: "Courts",
+            value: "\(played.count)",
+            detail: toTry == 0 ? "none left nearby" : "\(toTry) nearby to try",
+            spoken: "Courts, \(played.count == 1 ? "1 court" : "\(played.count) courts") played, "
+                + (toTry == 0 ? "none left nearby" : "\(toTry) nearby to try"),
+            standing: nil
+        )
+        let hostedCell = GameStat(
+            kind: .hosted,
+            label: "Hosted",
+            value: "\(hosted)",
+            detail: hosted == 1 ? "run you hosted" : "runs you hosted",
+            spoken: hosted == 1 ? "Hosted, 1 run you hosted" : "Hosted, \(hosted) runs you hosted",
+            standing: nil
+        )
+        return [runs, courtsCell, hostedCell, squadCell]
     }
 
-    private func rebuildScoreboard() {
-        let stats = Self.scoreboardStats(
+    /// The five numbers the badges are thresholds on. The squad's wins are 0
+    /// until its results load — a badge is never shown as lost, only as not
+    /// yet counted. `nonisolated static` and pure, like `yourGame`.
+    nonisolated static func badgeInputs(
+        completedCount: Int,
+        completedGames: [Game],
+        userId: String?,
+        streak: Int,
+        squadStanding: SquadStanding?
+    ) -> BadgeInputs {
+        let tally = RunTally.make(completedGames: completedGames, userId: userId)
+        return BadgeInputs(
+            runs: completedCount,
+            courts: tally.courtsPlayed.count,
+            hosted: tally.hosted,
+            streak: streak,
+            squadWins: squadStanding?.record.wins ?? 0
+        )
+    }
+
+    private func rebuildYourGame(completedGames: [Game]? = nil) {
+        let completed = completedGames ?? gameService.completedGames
+        let cells = Self.yourGame(
             completedCount: completedGameCount,
-            runsThisWeek: runsThisWeek,
-            streak: participationStreak,
-            lastCompletedText: lastCompletedText,
+            completedGames: completed,
+            userId: currentUserId,
+            courts: courtService.courts,
+            origin: searchOrigin,
+            squad: squad,
             squadStanding: squadStanding
         )
-        if stats != scoreboardStats {
-            scoreboardStats = stats
+        if cells != yourGame {
+            yourGame = cells
+        }
+
+        let progress = BadgeProgress.all(for: Self.badgeInputs(
+            completedCount: completedGameCount,
+            completedGames: completed,
+            userId: currentUserId,
+            streak: participationStreak,
+            squadStanding: squadStanding
+        ))
+        if progress != badges {
+            badges = progress
         }
     }
 
-    // MARK: - Formatting
+    // MARK: - This week
 
-    /// The stats card's "Last" column. `nonisolated static` and pure, same
-    /// shape as `rankHotCourts` above, so it's testable without constructing
-    /// a service.
-    ///
-    /// Uses `Calendar.current`, not the UTC/ISO-8601 calendar
-    /// `Game.calculateStreak` buckets weeks with — that one has to agree
-    /// across devices for a server-trusted count; this is displaying a single
-    /// date to the person looking at their own phone, the same reasoning
-    /// `Game.scheduledText(relativeTo:)` already uses `Calendar.current` for.
-    ///
-    /// Deliberately drops the year (`"MMMd"`) — a completion from last year
-    /// still reads as e.g. "Aug 15". A simplification, not an oversight.
-    nonisolated static func lastCompletedText(for date: Date?, relativeTo now: Date = Date()) -> String {
-        guard let date else { return "—" }
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
-        return lastCompletedDateFormatter.string(from: date)
+    /// Changes the weekly goal. On this device only.
+    func setWeeklyGoal(_ goal: Int) {
+        goalStore.setGoal(goal)
     }
 
-    private static let lastCompletedDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("MMMd")
-        return formatter
-    }()
+    /// Rebuilds the week against the clock — for a return to the foreground
+    /// or Home reappearing, where "today" may have moved on with no snapshot
+    /// to say so.
+    func refreshWeek() {
+        rebuildWeek()
+    }
+
+    private func rebuildWeek(completed: [Game]? = nil, queued: [Game]? = nil) {
+        let progress = WeekProgress.make(
+            completed: completed ?? gameService.completedGames,
+            upcoming: queued ?? gameService.queuedGames
+        )
+        if progress != week {
+            week = progress
+        }
+    }
 
     // MARK: - Rebuilds
 

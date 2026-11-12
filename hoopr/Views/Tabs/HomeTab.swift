@@ -22,12 +22,13 @@ import SwiftUI
 ///   hairline — which is also what survives Dynamic Type: at `.accessibility3`
 ///   the hero-to-caption size ratio falls from 3.4× to 2.3× (`Typography.swift`),
 ///   so a hierarchy carried only by point size is a third gone. Position is not.
-/// - **The stats are a scoreboard below the answer.** The run counts are
-///   self-reported counters the owner's client writes and they under-count by
-///   construction, so they never take the hero's numeral tier — that is kept for
-///   the answer and for a squad's record, which is a query over results two
-///   leaders confirmed and is the one number on the scoreboard set that large
-///   (`StatsScoreboard`).
+/// - **Below the answer: your week, then your game** (the Home redesign,
+///   2026-11-11). `ThisWeekCard` is the goal, the bar, the streak and a
+///   Monday-to-Sunday strip that opens the month; `YourGameGrid` is four
+///   numbers at once. The run counts are self-reported counters the owner's
+///   client writes and they under-count by construction, so they never take
+///   the hero's numeral tier — that is kept for the answer and for a squad's
+///   record, which is a query over results two leaders confirmed.
 /// - **Loading is not emptiness.** `hasLoaded` distinguishes "you have nothing
 ///   on" from "we haven't looked yet". Without it the empty state's call to
 ///   action flashed at people who were, in fact, signed up for something.
@@ -37,14 +38,18 @@ struct HomeTab: View {
     @ObservedObject private var friendService: FriendService
     @ObservedObject private var squadService: SquadService
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    /// Home's content width as laid out, for `HomeStatsLayout`. The 402pt
-    /// phone's until the first layout says otherwise.
-    @State private var contentWidth = HomeHeroMetrics.contentWidth
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The month popup, presented on the month it opens at.
     @State private var calendarMonth: CalendarMonth?
+
+    /// The badges sheet, presented with `sheet(item:)` like the house's other
+    /// sheets.
+    private struct BadgesRoute: Identifiable {
+        let id = 0
+    }
+
+    @State private var badgesRoute: BadgesRoute?
 
     /// Handed up rather than handled here — switching tabs and presenting the
     /// inbox are the shell's jobs, and Home is the one screen that wants to
@@ -77,7 +82,6 @@ struct HomeTab: View {
             locationService: locationService,
             gameService: gameService,
             userProfileService: userProfileService,
-            friendService: friendService,
             squadService: squadService,
             seasonGameService: seasonGameService
         ))
@@ -99,12 +103,31 @@ struct HomeTab: View {
                         ErrorBanner(message: message)
                     }
 
-                    if showsStats {
-                        yourStats
+                    // Not until the games listener answers: "0 of 2" with
+                    // an empty strip would be a claim about a week we
+                    // haven't looked at yet.
+                    if viewModel.hasLoaded {
+                        ThisWeekCard(
+                            week: viewModel.week,
+                            goal: viewModel.weeklyGoal,
+                            streak: viewModel.participationStreak,
+                            onSetGoal: viewModel.setWeeklyGoal,
+                            onOpenMonth: openMonth
+                        )
                     }
 
-                    if viewModel.incomingRequestCount > 0 {
-                        friendRequestRow
+                    if !viewModel.yourGame.isEmpty {
+                        yourGame
+                    }
+
+                    // With the week: both are claims about your history, and
+                    // "First run, 1 more run to go" is the nudge a new
+                    // account should see — but not before the listener has
+                    // answered.
+                    if viewModel.hasLoaded {
+                        NextBadgeCard(progress: viewModel.badges) {
+                            badgesRoute = BadgesRoute()
+                        }
                     }
 
                     hotCourts
@@ -118,6 +141,15 @@ struct HomeTab: View {
         .background(Color.hooprBackground)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay { calendarPopup }
+        .sheet(item: $badgesRoute) { _ in
+            BadgesSheet(progress: viewModel.badges) { badgesRoute = nil }
+        }
+        // "Today" moves at midnight with no snapshot to say so; the strip
+        // catches up when Home is next seen.
+        .onAppear(perform: viewModel.refreshWeek)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { viewModel.refreshWeek() }
+        }
     }
 
     // MARK: - The band
@@ -488,6 +520,7 @@ struct HomeTab: View {
             Text("Tonight nearby")
                 .hooprType(.label)
                 .foregroundStyle(Color.hooprSecondaryText)
+                .accessibilityAddTraits(.isHeader)
 
             Group {
                 switch viewModel.nearbySection {
@@ -584,68 +617,25 @@ struct HomeTab: View {
         .accessibilityLabel("\(hot.court.displayName), \(hot.court.city), \(gameCountText(hot.gameCount)) today")
     }
 
-    /// Whether there is a stats row at all: a scoreboard to show, or — for
-    /// someone with no stats yet and no squad — a calendar with something on it.
-    /// With neither, the row is hidden, rather than drawn as an empty month.
-    private var showsStats: Bool {
-        !viewModel.scoreboardStats.isEmpty || calendar.tile.hasMarks
-    }
-
-    /// The stats scoreboard and the run calendar's tile, under the same kind of
-    /// label as the hot list.
-    ///
-    /// Directly under the band, above what's on tonight (the user's order,
-    /// 2026-09-23). A scoreboard since 2026-10-05 — see `StatsScoreboard` for
-    /// why the record and the run counts are set at different sizes, and for
-    /// how its rotation is bounded. **The tile sits to its right, as tall as
-    /// it** (the user's design, 2026-10-06), and opens the month in a popup.
-    ///
-    /// **Side by side only while everything fits.** That is a function of the
-    /// text size and the width (`HomeStatsLayout`), decided up front: the
-    /// scoreboard takes all the width it is offered, so `ViewThatFits` would
-    /// pick side by side every time and clip. Past it, the tile goes under the
-    /// scoreboard.
-    private var yourStats: some View {
+    /// Runs, courts, hosted and your squad's record, all at once, under the
+    /// same kind of label as the hot list (the Home redesign, 2026-11-11 — it
+    /// replaced the rotating scoreboard and the month tile beside it). Hidden
+    /// with no completed run and no squad (`HomeViewModel.yourGame`).
+    private var yourGame: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Your stats")
+            Text("Your game")
                 .hooprType(.label)
                 .foregroundStyle(Color.hooprSecondaryText)
+                .accessibilityAddTraits(.isHeader)
 
-            statsPanels
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
-    }
-
-    @ViewBuilder
-    private var statsPanels: some View {
-        let stats = viewModel.scoreboardStats
-
-        if stats.isEmpty {
-            calendarTile()
-                .fixedSize()
-        } else if HomeStatsLayout.isSideBySide(
-            at: HooprFontMetrics.contentSizeCategory(for: dynamicTypeSize),
-            contentWidth: contentWidth
-        ) {
-            HStack(alignment: .top, spacing: Spacing.md) {
-                StatsScoreboard(stats: stats, fillsHeight: true)
-                calendarTile(fillsHeight: true)
-                    .frame(width: RunCalendarTileMetrics.width)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: Spacing.md) {
-                StatsScoreboard(stats: stats)
-                calendarTile()
-                    .fixedSize()
-            }
+            YourGameGrid(stats: viewModel.yourGame)
         }
     }
 
-    private func calendarTile(fillsHeight: Bool = false) -> some View {
-        RunCalendarTile(tile: calendar.tile, fillsHeight: fillsHeight) {
-            withAnimation(Motion.animation(.snap, reduceMotion: reduceMotion)) {
-                calendarMonth = calendar.open()
-            }
+    /// The week strip's way into the month popup.
+    private func openMonth() {
+        withAnimation(Motion.animation(.snap, reduceMotion: reduceMotion)) {
+            calendarMonth = calendar.open()
         }
     }
 
@@ -680,41 +670,6 @@ struct HomeTab: View {
         withAnimation(Motion.animation(.snap, reduceMotion: reduceMotion)) {
             calendarMonth = nil
         }
-    }
-
-    /// Someone is blocked on you. It was a card below the fold; it is a row
-    /// above it now. Still navigation only — answering a request is a write,
-    /// and writes belong on the screen that owns them, which is the inbox:
-    /// the row opens it directly, the same sheet the tray in the band opens,
-    /// rather than the profile the inbox used to hide inside.
-    private var friendRequestRow: some View {
-        Button(action: onOpenInbox) {
-            HStack(spacing: Spacing.md) {
-                Image(systemName: "person.crop.circle.badge.plus")
-                    .hooprType(.headline)
-                    .foregroundStyle(Color.hooprBrandAccent)
-
-                Text(requestText)
-                    .hooprType(.body)
-                    .foregroundStyle(Color.hooprPrimaryText)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: Spacing.sm)
-
-                Image(systemName: "chevron.right")
-                    .hooprType(.caption)
-                    .foregroundStyle(Color.hooprSecondaryText)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var requestText: String {
-        viewModel.incomingRequestCount == 1
-            ? "1 friend request waiting"
-            : "\(viewModel.incomingRequestCount) friend requests waiting"
     }
 
     /// Caps at the same ceiling the heat ramp does — the colour runs out of
@@ -774,29 +729,6 @@ nonisolated enum HomeHeroMetrics {
             context: nil
         )
         return max(1, Int((box.height / font.lineHeight).rounded()))
-    }
-}
-
-/// Whether Home's stats row has room for the calendar tile beside the
-/// scoreboard — a pure function of the text size and the width, so it can be
-/// tested and never depends on what a layout pass happened to measure.
-///
-/// True only while every value the scoreboard can show, and every run panel's
-/// label, fits one line of what the tile leaves it. The tile itself always
-/// fits: its squares are fixed, and the label over them is capped.
-///
-/// **The labels count since 2026-10-09.** "Done this week" fits beside the tile
-/// at the default size and not at `.extraLarge`, where the values still do — so
-/// from `.extraLarge` the tile goes under the board, one size earlier than the
-/// values alone would move it, rather than the label breaking onto two lines.
-nonisolated enum HomeStatsLayout {
-    static func isSideBySide(
-        at category: UIContentSizeCategory,
-        contentWidth: CGFloat = HomeHeroMetrics.contentWidth
-    ) -> Bool {
-        let cardWidth = contentWidth - Spacing.md - RunCalendarTileMetrics.width
-        return StatsScoreboardMetrics.everyValueFits(cardWidth: cardWidth, at: category)
-            && StatsScoreboardMetrics.everyLabelFits(cardWidth: cardWidth, at: category)
     }
 }
 

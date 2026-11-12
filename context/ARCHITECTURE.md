@@ -39,7 +39,7 @@ The view models are built from them, each `@StateObject` inside the view it
 backs: `RootViewModel` (from `AuthService`), `LoginViewModel` (`AuthService`),
 `MapViewModel` (`CourtService` + `LocationService` + `GameService` +
 `UserProfileService` + `RecentCourtsStore`), `HomeViewModel` (`AuthService` + `CourtService` +
-`GameService` + `UserProfileService` + `FriendService`), `RunCalendarViewModel` (`GameService` + `SeasonGameService` + `SquadService` + `UserProfileService`; Home's month popup, built in `HomeTab`), `ProfileViewModel`
+`GameService` + `UserProfileService` + `SquadService` + `SeasonGameService` + `WeeklyGoalStore`, the last on-device), `RunCalendarViewModel` (`GameService` + `SeasonGameService` + `SquadService` + `UserProfileService`; Home's month popup, built in `HomeTab`), `ProfileViewModel`
 (`AuthService` + `UserProfileService` + `CourtService`), `LocalRunsViewModel`
 (`GameService` + `CourtService` + `UserProfileService` + `FriendService`),
 `FriendsViewModel`

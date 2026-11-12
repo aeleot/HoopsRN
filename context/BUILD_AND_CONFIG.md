@@ -289,9 +289,9 @@ for a ruleset it never evaluated is worse than no rules suite at all.
 
 There are **two** suites, in two languages, and neither can do the other's job.
 
-- **`hooprTests` — 811 test methods across 48 suites**, from a green
-  `-only-testing:hooprTests` run on 2026-10-10, after the map's filter
-  suites (`CourtFilterTests`, `FilterChipLayoutTests`) went with the chips.
+- **`hooprTests` — 827 test methods across 50 suites**, from a green
+  `-only-testing:hooprTests` run on 2026-11-11, after the Home redesign added
+  `HomeWeekTests` and `BadgeTests` and retired the scoreboard's tests.
   Counted from the `.xcresult`, not from the log: interleaved output from
   parallel clones mangles the odd line, and a log grep read this suite as 462
   once. All of them carry real
@@ -347,7 +347,9 @@ dependency at all, so there is nothing to stub — and reads the built app's
 | `ServiceFailureTests` | 23 | Backoff schedule, per-listener recovery, read/write messaging, `FirestoreFailure` classification — and the stale query window: that the foreground hook fires while healthy (which `retryNow()` deliberately does not), and when `GameService` judges its cutoff worth re-attaching for. |
 | `MapTabDetentTests` | 22 | The bottom sheet's detent transitions. |
 | `FriendsViewModelTests` | 16 | `looksLikeUserId`, search-stream `merged`, `relationship`. |
-| `HomeViewModelTests` | 24 | `rankHotCourts` — ordering, the `displayName` tie-break, zero/absent counts dropped, the limit, unknown court ids ignored. |
+| `HomeViewModelTests` | 33 | `rankHotCourts` — ordering, the `displayName` tie-break, zero/absent counts dropped, the limit, unknown court ids ignored. |
+| `HomeWeekTests` | 25 | The Home redesign's rules: `WeekProgress` (a Monday-first local week by scheduled day in a Sunday-first locale, done outranking booked, a completed run never also booked, an aged-out run neither), the goal bar's segments and the card's words, `WeeklyGoalStore`'s default, persistence and 1–7 clamp, and `HomeViewModel.yourGame` (hidden with nothing, a squad alone, distinct courts and "nearby to try" within 5 mi, hosted by `hostId`, singulars). |
+| `BadgeTests` | 14 | The badge catalog (unique ids, ascending ladders, a low first step), progress and its words ("6 more courts to go", clamped counts), which badge is next (furthest along, then fewest to go, then catalog order; none once all are earned), `RunTally`, and `HomeViewModel.badgeInputs`. |
 | `SeasonGameNotificationsTests` | 13 | The scheduling plan: three reminders for a future match, none for one already started, stable identifiers across a reschedule. |
 | `ClaimPolicyTests` | 13 | Jitter, the three-attempt bound, and the backoff poll. |
 | `ThemeContrastTests` | 41 | Every colour pairing the UI actually draws, against WCAG AA — the crest fills against `hooprOnCrest`, `hooprBrandAccent` on every ground a mark sits on (including the 12% and 14% orange washes behind badges and icon tiles, the tightest at 4.76:1), the tab bar's selected item, every heat tier against its label, the elevation ladder, hover fill and strong separator, the hero washes, and — since UI revamp Phase 6 — every `RunStatus` badge on every ground and every `HooprButtonStyle` role, read off the components rather than restated. Replaced the two tests that pinned the brand-as-foreground gap in the failing direction. |
@@ -364,7 +366,7 @@ dependency at all, so there is nothing to stub — and reads the built app's
 | `CourtMarkerTests` | 4 | Marker count formatting and truncation. |
 | `TabBarLabelTests` | 3 | That four tab labels fit the narrowest bar at `.accessibility3` — the evidence behind "Seasons" over "Squad". |
 | `CelebrationTests` | 21 | UI revamp Phase 5: when a confirmed win throws confetti (yours, once per device, within a week of `confirmedAt`), the on-device store that remembers it, the seeded particle model (nothing appears mid-air, pieces fade rather than vanish), and the busy-court glow's one curve — its threshold, Reduce Motion, and that the map's keyframes are the same curve Home draws. |
-| `MotionTests` | 13 | UI revamp Phase 3's vocabulary: Reduce Motion turns every kind into one cross-fade, durations suit 120Hz, presses only dim under Reduce Motion, the tray bounces only on a rise, and the haptics fire on a change the user caused — never on a rebuild. |
+| `MotionTests` | 17 | UI revamp Phase 3's vocabulary: Reduce Motion turns every kind into one cross-fade, durations suit 120Hz, presses only dim under Reduce Motion, the tray bounces only on a rise, and the haptics fire on a change the user caused — never on a rebuild. |
 | `SquadHistoryRowTests` | 10 | What a history row says from one squad's side: an unconfirmed match never looks like a loss, and a match awaiting the other leader never implies a deadline. |
 | `ComponentConsolidationTests` | 9 | UI revamp Phase 6: `RunStatus`'s one priority ladder, the badge's lighter wash on a band, `HooprButtonStyle`'s three sizes (distinct, ordered, a 44pt target each, a large button as tall as a form's field), that only the primary role is filled orange, and `PlayerAvatar`'s named sizes. |
 | `GameDayCountdownTests` | 9 | Game day's countdown headline and arrival count, at the same windows the T-0 and T+90 notifications describe. |

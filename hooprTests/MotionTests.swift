@@ -89,45 +89,6 @@ final class MotionTests: XCTestCase {
         XCTAssertLessThanOrEqual(Motion.Drift.period, 30)
     }
 
-    // MARK: - The stats scoreboard
-
-    /// Under Reduce Motion or VoiceOver the board doesn't rotate at all — every
-    /// panel is shown at once instead.
-    func testTheScoreboardHoldsStillUnderReduceMotionOrVoiceOver() {
-        XCTAssertTrue(Motion.Scoreboard.isStatic(reduceMotion: true, voiceOver: false))
-        XCTAssertTrue(Motion.Scoreboard.isStatic(reduceMotion: false, voiceOver: true))
-        XCTAssertFalse(Motion.Scoreboard.isStatic(reduceMotion: false, voiceOver: false))
-    }
-
-    /// The next panel is due only when there's one to go to, the board isn't
-    /// paused (WCAG 2.2.2's control), it's on screen and the app is in front —
-    /// so the timer never runs for nobody.
-    func testTheScoreboardAdvancesOnlyWhenSomeoneCanSeeItChange() {
-        func advances(
-            panels: Int = 3, paused: Bool = false, onScreen: Bool = true,
-            active: Bool = true, reduceMotion: Bool = false, voiceOver: Bool = false
-        ) -> Bool {
-            Motion.Scoreboard.advances(
-                panelCount: panels, isPaused: paused, isOnScreen: onScreen,
-                isActive: active, reduceMotion: reduceMotion, voiceOver: voiceOver
-            )
-        }
-
-        XCTAssertTrue(advances())
-        XCTAssertFalse(advances(panels: 1), "nothing to rotate to")
-        XCTAssertFalse(advances(paused: true), "paused")
-        XCTAssertFalse(advances(onScreen: false), "scrolled away")
-        XCTAssertFalse(advances(active: false), "app in the background")
-        XCTAssertFalse(advances(reduceMotion: true), "Reduce Motion")
-        XCTAssertFalse(advances(voiceOver: true), "VoiceOver")
-    }
-
-    /// Long enough to read a label and a number, short enough to come round.
-    func testAScoreboardPanelHoldsLongEnoughToRead() {
-        XCTAssertGreaterThanOrEqual(Motion.Scoreboard.dwell, 3)
-        XCTAssertLessThanOrEqual(Motion.Scoreboard.dwell, 6)
-    }
-
     // MARK: - The inbox bounce
 
     /// A new request bounces the tray; answering one doesn't, and nothing does

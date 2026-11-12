@@ -544,8 +544,9 @@ extension Color {
     // MARK: - Scoreboard
 
     /// The screen Home's stats are shown on — a scoreboard, set into a card's
-    /// bezel (`StatsScoreboard`, 2026-10-05) — and the run calendar drawn on
-    /// the same screen.
+    /// bezel (`ScoreboardHousing`, 2026-10-05; the rotating board until
+    /// 2026-11-11, `YourGameGrid` since) — and the run calendar drawn on the
+    /// same screen.
     ///
     /// **It follows the appearance** (2026-10-06). It was first fixed
     /// near-black in both — a lit display doesn't invert with the room — but in

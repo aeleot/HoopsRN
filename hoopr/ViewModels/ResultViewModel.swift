@@ -47,13 +47,15 @@ final class ResultViewModel: ObservableObject {
         mySquadId: String,
         seasonGameService: SeasonGameService,
         squadService: SquadService,
-        celebratedWins: CelebratedWinsStore = CelebratedWinsStore()
+        // Optional rather than defaulted to a new store: a default argument
+        // is evaluated outside the main actor, where the store can't be built.
+        celebratedWins: CelebratedWinsStore? = nil
     ) {
         self.game = game
         self.mySquadId = mySquadId
         self.seasonGameService = seasonGameService
         self.squadService = squadService
-        self.celebratedWins = celebratedWins
+        self.celebratedWins = celebratedWins ?? CelebratedWinsStore()
 
         seasonGameService.$games
             .receive(on: DispatchQueue.main)

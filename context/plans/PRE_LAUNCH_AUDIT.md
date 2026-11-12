@@ -417,13 +417,16 @@ mode, but each becomes an error in Swift 6.
 | `ViewModels/HomeViewModel.swift:654` | `lastCompletedDateFormatter` → `nonisolated static let`. |
 | `Views/Components/StatsScoreboard.swift:383, 428`, `Views/Tabs/HomeTab.swift:750, 795`, `Views/Tabs/RunCalendarPopup.swift:431` | `Spacing.sm`/`.md`/`.pageMargin` are read from nonisolated contexts. Mark the `Spacing` constants `nonisolated static let`. They're plain `CGFloat`s. |
 
-- [ ] Fix all ten, then turn on `SWIFT_TREAT_WARNINGS_AS_ERRORS` for the app
-      target, so they can't come back.
-- [ ] Test target (27 warnings): add `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`
-      to both test configs (`LAUNCH_READINESS.md` §3), or mark
-      `MatchmakingViewModel.Phase` and `FriendsViewModel.Relationship`
-      `nonisolated`. Replace the deprecated `setOverrideTraitCollection` in
-      `TabBarLabelTests.swift:116` with `traitOverrides`.
+- [x] Fix all ten — done 2026-11-11 with the Home redesign (`Spacing` is
+      `nonisolated`; the stores are optional parameters built in the body;
+      the supervisor's task captures `self` weakly; the scoreboard code went).
+- [ ] Turn on `SWIFT_TREAT_WARNINGS_AS_ERRORS` for the app target, so they
+      can't come back.
+- [x] Test target: `MatchmakingViewModel.Phase` and
+      `FriendsViewModel.Relationship` are `nonisolated`, and
+      `TabBarLabelTests` uses `traitOverrides` (2026-11-11). The
+      `SWIFT_DEFAULT_ACTOR_ISOLATION` mismatch itself (`LAUNCH_READINESS.md`
+      §3) is still open.
 - [ ] Then `SWIFT_STRICT_CONCURRENCY = complete` (`LAUNCH_READINESS.md` §4).
 
 ### 5.2 Small rule and logic gaps

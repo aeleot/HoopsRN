@@ -507,48 +507,6 @@ final class RunCalendarViewModelTests: XCTestCase {
         XCTAssertEqual(state(hasSquad: false, squadsLoaded: false, squadsFailed: true), .unavailable)
     }
 
-    // MARK: - The tile
-
-    /// This month in miniature — its rows, its marks, today — and the month in
-    /// one sentence.
-    func testTheTileShowsTheMonthAndSpeaksIt() {
-        let calendar = makeCalendar()
-        let now = date(2026, 10, 5, in: calendar)
-        let page = october(
-            runs: [run("r", at: date(2026, 10, 9, in: calendar))],
-            games: [match("g", at: date(2026, 10, 12, in: calendar))]
-        )
-        let tile = RunCalendarViewModel.tile(for: page, now: now, hasAnyMark: true, calendar: calendar)
-
-        XCTAssertEqual(tile.monthAbbreviation, "Oct")
-        XCTAssertEqual(tile.today, 5)
-        XCTAssertEqual(tile.rows, page.rows)
-        XCTAssertEqual(tile.marks, page.marks)
-        XCTAssertEqual(tile.squadColorKey, "teal")
-        XCTAssertEqual(tile.spoken, "October: runs on 1 day, squad games on 1 day")
-        XCTAssertTrue(tile.hasMarks)
-    }
-
-    /// Loading, it says so; with the squad's games unknown, it says nothing
-    /// about them rather than "squad games on 0 days".
-    func testTheTileNeverSpeaksAHalfKnownMonth() {
-        let calendar = makeCalendar()
-        let now = date(2026, 10, 5, in: calendar)
-        let runs = [run("r", at: date(2026, 10, 9, in: calendar))]
-
-        XCTAssertEqual(
-            RunCalendarViewModel.tile(for: october(runs: runs, liveLoaded: false), now: now, hasAnyMark: false, calendar: calendar).spoken,
-            "October: loading"
-        )
-        for state in [RunCalendarViewModel.SquadGamesState.noSquad, .unavailable] {
-            XCTAssertEqual(
-                RunCalendarViewModel.tile(for: october(runs: runs, squadState: state), now: now, hasAnyMark: true, calendar: calendar).spoken,
-                "October: runs on 1 day",
-                "\(state)"
-            )
-        }
-    }
-
     // MARK: - What VoiceOver says
 
     func testSpokenMonth() {
@@ -605,7 +563,7 @@ final class RunCalendarViewModelTests: XCTestCase {
         XCTAssertEqual(page.dayTitles[9], "Friday, October 9")
     }
 
-    // MARK: - The tile beside the scoreboard, and the popup's grid
+    // MARK: - The popup's grid
 
     /// Every size, smallest to largest.
     private let ladder: [UIContentSizeCategory] = [
@@ -614,38 +572,11 @@ final class RunCalendarViewModelTests: XCTestCase {
         .accessibilityExtraExtraLarge, .accessibilityExtraExtraExtraLarge,
     ]
 
-    /// **The tile is beside the board through the largest size where
-    /// everything fits, and under it from the next on** — a prefix of the
-    /// ladder, never a gap in it, so making text bigger never brings the tile
-    /// back.
-    func testTheTileIsBesideTheBoardThroughOneSizeAndUnderItFromTheNext() {
-        let besides = ladder.map { HomeStatsLayout.isSideBySide(at: $0) }
-        let firstUnder = besides.firstIndex(of: false) ?? besides.count
-
-        XCTAssertTrue(besides[..<firstUnder].allSatisfy { $0 })
-        XCTAssertTrue(besides[firstUnder...].allSatisfy { !$0 }, "contiguous: \(besides)")
-        XCTAssertTrue(HomeStatsLayout.isSideBySide(at: .large))
-        XCTAssertFalse(HomeStatsLayout.isSideBySide(at: .accessibilityExtraLarge))
-    }
-
-    /// The tile's seven squares and six gaps fill its screen exactly.
-    func testTheTilesSquaresFillItsScreen() {
-        let across = RunCalendarTileMetrics.square * 7 + RunCalendarTileMetrics.gap * 6
-        XCTAssertEqual(across, StatsScoreboardMetrics.innerWidth(cardWidth: RunCalendarTileMetrics.width), accuracy: 0.01)
-    }
-
     /// Three dots at their largest, and their gaps, fit inside a zone.
     func testThreeDotsFitAZoneAtTheirLargest() {
         let dots = CGFloat(RunCalendarViewModel.DayMark.maximumDots)
         let across = RunCalendarMetrics.maximumDotDiameter * dots + RunCalendarMetrics.dotSpacing * (dots - 1)
         XCTAssertLessThanOrEqual(across + 2, RunCalendarMetrics.zoneWidth())
-    }
-
-    /// A narrower phone has less to share, so the tile goes under no later.
-    func testANarrowerPhoneMovesTheTileNoLater() {
-        for category in ladder where !HomeStatsLayout.isSideBySide(at: category) {
-            XCTAssertFalse(HomeStatsLayout.isSideBySide(at: category, contentWidth: 335), category.rawValue)
-        }
     }
 
     /// **The popup's grid holds at every size**: every column a 44pt target,

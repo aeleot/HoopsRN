@@ -67,8 +67,7 @@ nonisolated enum HooprFontMetrics {
 
     /// The width `text` takes in `font`, rounded up to a whole point — the
     /// one measurement behind every "does it fit at this size" rule
-    /// (`StatsScoreboardMetrics`, `RunCalendarMetrics`), so the three of
-    /// them can't round or kern differently.
+    /// (`RunCalendarMetrics`, `HomeHeroMetrics`), so they can't round or kern differently.
     static func width(of text: String, font: UIFont, kerning: CGFloat = 0) -> CGFloat {
         var attributes: [NSAttributedString.Key: Any] = [.font: font]
         if kerning != 0 { attributes[.kern] = kerning }

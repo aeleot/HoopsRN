@@ -69,7 +69,7 @@ final class FriendsViewModel: ObservableObject {
     /// "sent" on one person's copy and "received" on the other's is exactly the
     /// two-copies-that-can-drift shape the single-document schema exists to
     /// avoid. `Friendship.direction(for:)` is the single source of truth.
-    enum Relationship: Equatable {
+    nonisolated enum Relationship: Equatable {
         /// No edge at all — the only state from which a request can be sent.
         case none
         /// They asked, and are waiting on the signed-in user.
@@ -222,11 +222,13 @@ final class FriendsViewModel: ObservableObject {
         friendService: FriendService,
         userProfileService: UserProfileService,
         courtService: CourtService,
-        inboxDismissals: InboxDismissalsStore = InboxDismissalsStore()
+        // Optional rather than defaulted to a new store: a default argument
+        // is evaluated outside the main actor, where the store can't be built.
+        inboxDismissals: InboxDismissalsStore? = nil
     ) {
         self.friendService = friendService
         self.userProfileService = userProfileService
-        self.inboxDismissals = inboxDismissals
+        self.inboxDismissals = inboxDismissals ?? InboxDismissalsStore()
 
         // `sink` with a weak capture rather than `assign(to:on: self)`, which
         // would retain self through self's own cancellable set.

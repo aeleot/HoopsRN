@@ -4,7 +4,8 @@
 `hoopr/Views/LoginView.swift`, `hoopr/Views/Profile/`, `hoopr/Views/Games/`,
 `hoopr/Views/Tabs/LocalRunsTab.swift`, `hoopr/Views/Tabs/HomeTab.swift`,
 `hoopr/Views/Tabs/TonightNearbyPreview.swift`,
-`hoopr/Views/Tabs/RunCalendarTile.swift`,
+`hoopr/Views/Tabs/ThisWeekCard.swift`, `hoopr/Views/Tabs/YourGameGrid.swift`,
+`hoopr/Views/Tabs/NextBadgeCard.swift`, `hoopr/Views/Tabs/BadgesSheet.swift`,
 `hoopr/Views/Tabs/RunCalendarPopup.swift`,
 `hoopr/ViewModels/HomeViewModel.swift`,
 `hoopr/ViewModels/RunCalendarViewModel.swift`, `hoopr/Views/Friends/`,
@@ -13,7 +14,7 @@
 `hoopr/Views/Components/HooprSearchField.swift`,
 `hoopr/Views/Components/CardChrome.swift`,
 `hoopr/Views/Components/GlassChip.swift`,
-`hoopr/Views/Components/StatsScoreboard.swift`, `hoopr/Views/Seasons/`,
+`hoopr/Views/Components/ScoreboardHousing.swift`, `hoopr/Views/Seasons/`,
 `hoopr/Support/Theme.swift`,
 `hoopr/Support/Typography.swift`, `hoopr/Support/AppearancePreference.swift`,
 `hoopr/Support/Glass.swift`, `hoopr/Support/Spacing.swift`
@@ -41,8 +42,7 @@ RootView                    switches on RootViewModel.destination
                  │       ├── Profile pane  (identity + field rows)
                  │       └── Friends pane  (search + friends list)
                  ├── .sheet(item:) InboxSheet   ← every tab's InboxButton,
-                 │                                Home's request row, any
-                 │                                tapped notification
+                 │                                any tapped notification
                  └── .sheet(item:) InviteJoinSheet ← an opened invite link
                                                      (hooprApp .onOpenURL →
                                                      InviteRouter)
@@ -62,9 +62,9 @@ and pane across switches like any other tab. There is no back button: the tab
 bar is the way out. `ProfileView` takes an `onOpenInbox` closure instead.
 
 **The inbox is one sheet, presented by `MainTabView`** over whichever tab is
-showing (`sheet(item:)` on an `InboxRoute`). Three things open it: the
-`InboxButton` on every tab (Profile included), Home's friend-request row, and
-**any tapped notification** — see `NotificationService` in `ARCHITECTURE.md`,
+showing (`sheet(item:)` on an `InboxRoute`). Two things open it: the
+`InboxButton` on every tab (Profile included), and **any tapped
+notification** (Home's friend-request row did too, until 2026-11-11) — see `NotificationService` in `ARCHITECTURE.md`,
 including the stacked presentation used when a notification lands while some
 other sheet is up. `InboxSheet` builds its own `FriendsViewModel`,
 `SquadViewModel` and `InboxMatchesViewModel` per presentation; it used to
@@ -240,14 +240,20 @@ Runs. Home's answer is read-only and navigates there. It reuses
 `LocalRunsViewModel.Listing` for the court join and distance, and `RunStatus`
 for the badge, so a run reads the same on both screens.
 
-Below the band, in order (the user's, 2026-09-23):
+Below the band, in order (the Home redesign, 2026-11-11 — built from the
+"Proposed Home screen" canvas; it replaced "Your stats" and the friend-request
+row):
 
-- **Your stats** — `StatsScoreboard`, with the run calendar's tile to its
-  right (see below). Shown once there is a scoreboard to show, or — with no
-  stats and no squad — the tile alone, if the calendar has something on it;
-  with neither, hidden.
-- **Friend requests** — a row, only when there are incoming ones; it opens the
-  inbox, where they're answered.
+- **This week** — `ThisWeekCard` (`Views/Tabs/`), shown once the games
+  listener has answered. See "This week and Your game" below.
+- **Your game** — `YourGameGrid`, four numbers at once. Hidden with no
+  completed run and no squad.
+- **No friend-request row.** It was removed with the redesign; the inbox
+  button's red count (unchanged, on every tab) is what says a request is
+  waiting.
+- **Next badge** — `NextBadgeCard`, shown once the games listener has
+  answered: the badge you're closest to, and the ones you have. "All badges ›"
+  opens `BadgesSheet`. See "Badges" below.
 - **Tonight nearby** — the three courts with the most games today, each dotted
   with `CourtHeat.color(forGameCount:)` so a court's colour means the same thing
   here as on the map. Tapping one opens the map with that court selected.
@@ -304,81 +310,94 @@ nearby yet", hint "Opens the map.").
   preview in place.
 
 **It reads nothing new.** Every value comes off listeners the app already keeps
-open: `GameService`'s two arrays, `CourtService.courts`, the profile snapshot,
-and `FriendService`. The hot list calls
+open: `GameService`'s three arrays, `CourtService.courts`, the profile
+snapshot, and the squad and season-game listeners (`HomeViewModel` stopped
+reading `FriendService` with the request row, 2026-11-11; `HomeTab` still
+hands it to the inbox button). The hot list calls
 `MapViewModel.gameCountsByCourt(queued:published:)` directly — it is
 `nonisolated static` and pure, so Home shares the map's counting rule instead of
 restating it. No extra Firestore read, no rules change. **A busy court's dot
 glows** (`CourtGlowHalo`, Phase 5), from the same threshold and on the same
 curve as its map pin — see `MAP_LAYER.md` § `CourtHeat`.
 
-**The stats are a scoreboard** (`Views/Components/StatsScoreboard.swift`,
-2026-10-05, the user's design — it replaced a three-column card). A near-black
-screen with a faint grid of unlit LEDs, set into a card's bezel, showing one
-panel at a time: **Done this week** (completed runs this ISO week), your
-**squad's record** (with its crest), the **Streak**, the **Total** and the
-**Last run**. It read "This week" until 2026-10-09 (design critique): the
-count is completed runs only, so beside a band reading "Hosting tonight" it
-said "This week · 0 runs". The count didn't change; the label says what it
-counts, and VoiceOver says "0 runs done this week".
-Each panel is a label in LED orange beside the stat's icon — the old card's
-icons, kept — over its number.
+**This week and Your game** (2026-11-11, the user's calls on the canvas's open
+decisions):
 
-- **Two tiers of number, the user's call.** The squad record is a query over
-  results two leaders confirmed, so it takes the `numeral` tier, as on the
-  band, with the band's separator dash (`SquadRecordLine.recordText`). The run
-  counts are self-reported, so they stop a step below at `title` — scoreboard
-  size, never as authoritative as the record. Units ("runs", "wks") are
-  `headline` in the screen's dim grey.
-- **The panels take turns** every `Motion.Scoreboard.dwell` (4s), the next one
-  pushed in across the screen. **A pause control** sits in the screen's corner
-  (WCAG 2.2.2). **Under Reduce Motion or VoiceOver it doesn't rotate**: every
-  panel is listed on the screen at once, and VoiceOver reads the whole board
-  as one sentence either way. **No timer for nobody**: none while scrolled
-  away (`onScrollVisibilityChange`), backgrounded, or with one panel; between
-  slides it is a sleeping task, not a frame clock. The screen holds its
-  tallest panel's height, so the page doesn't jump when the record follows a
-  run count.
-- **The screen follows the appearance** (`hooprScoreboard*`): near-black in
-  dark mode, a pale panel a step below its white bezel in light, with the
-  page's own text roles on it. (It was fixed near-black in both until
-  2026-10-06 — "a lit display doesn't invert" — and in light mode read as dark
-  mode left behind.) Every pairing is asserted on the screen and on the LED
-  dots, in both appearances.
-- **What's shown:** the run panels need a completed run (otherwise four zeros
-  and a dash); a squad's record shows alone without them; neither hides the
-  scoreboard. The squad panel waits for the `seasonGames` listener, so "0–0"
-  never flashes at a squad with a record. **Done this week uses the streak's
-  calendar** (ISO weeks, UTC, `Game.completedThisWeek`), so the two panels can't
-  disagree about which week a Sunday-night run fell in.
-- **Every value fits one line at every text size**, `.accessibility5`
-  included — `StatsScoreboardMetrics` measures the widest of each, so a number
-  never breaks and "Yesterday" never becomes "Yester / day" — at Home's full
-  width at every size, and beside the calendar tile at every size the tile is
-  beside it.
-- **So does every run panel's label**, since 2026-10-09
-  (`StatsScoreboardMetrics.everyLabelFits`, the labels read from
-  `scoreboardStats` itself): symbol, gap and uppercase tracked text, clear of
-  the pause control. "Finished this week" was the first choice and is 140pt at
-  the default size against the 119pt the panel has beside the tile; "Done this
-  week" is 115pt there. The squad panel's label is the squad's name and wraps.
-- **A bug the device caught:** the rotation task runs on the view as it was
-  when it started, so it kept counting four panels after a squad's record
-  arrived as a fifth, and skipped "Last run". Its key now includes the panels.
+- **The card's rows, in order:** "This week" opposite a goal menu ("Goal 2 a
+  week ›", one to seven); "1 of 2 runs done" on one line (the unit drops under
+  the number only at the accessibility sizes, `ViewThatFits`); a bar of one
+  segment per run of the goal — done filled, booked ringed and striped, the
+  rest an empty `hooprFill` track, never growing past the goal; "1 done · 1
+  booked" (or "nothing booked") opposite the flame and "4-week streak" (absent
+  at 0); and a Monday-to-Sunday strip — a done day filled `hooprOrange` with
+  `hooprOnBrand` digits, a booked day ringed in `hooprBrandAccent`, today bold
+  and underlined. **The strip is one button that opens the month popup**
+  (the tile that used to open it is gone); VoiceOver hears only the days with
+  something on, and today.
+- **The week is local, by scheduled day** (decision 4, `WeekProgress`):
+  `Calendar.current` with Monday forced first, so 11:30 PM Sunday is this
+  week's Sunday. Done = `completedGames` scheduled this week; booked =
+  `queuedGames` this week that are `isVisible(at:)` and not already done. A run
+  nobody marked complete stops being booked when it ages out and never becomes
+  done. **Deliberately not the streak's calendar** (UTC ISO weeks by
+  `completedAt`), which must agree across devices — the two can disagree about
+  a run late on a Sunday. `HomeTab` rebuilds the week on appear and on return
+  to the foreground, since midnight moves "today" with no snapshot.
+- **The goal is device-only** (decision 5, `WeeklyGoalStore`, `UserDefaults`
+  key `weeklyRunGoal`, default 2, clamped 1–7). No profile field, no write, no
+  rules change.
+- **Your game is a static grid** (decision 1) on the scoreboard's screen
+  (`ScoreboardHousing`): Runs (the profile's lifetime count), Courts (distinct
+  courts in `completedGames`, with "N nearby to try" — unplayed dataset courts
+  within 5 mi of `homeLocation`), Hosted (`completedGames` you host), Squad
+  (the confirmed record at the numeral tier, the crest once loaded; "—" and
+  "No squad yet" without one). Two columns, one from `.xxLarge`. With no
+  completed run, a loaded squad record shows alone; with neither, hidden.
+  Courts and Hosted read the capped `completedGames` snapshot (500).
+- **Decision 3 (any rostered player can complete a run) is not built.** Only
+  the host's "Mark complete" writes `completed`, so done days, the streak and
+  the counts still reflect what hosts recorded (`gaps/GAMES.md`).
 
-It reads nothing new: the run numbers come off the profile snapshot and
-`GameService.completedGames`, the record off the `seasonGames` listener
-`MainTabView` keeps pointed at your squads (handed to Home for this).
+**Badges** (2026-11-11, the canvas's "WIP · later" card, built the same day):
 
-**The run calendar** (`RunCalendarTile`, `RunCalendarPopup`,
-`RunCalendarViewModel`, 2026-10-06 — the user's design, after a half-width
-board beside a compact month took too much height). **A tile to the
-scoreboard's right, as tall as it**, drawing this month in miniature: a
-calendar glyph and the month over a square for every day, lit as the popup
-lights it, today outlined. (It first showed today's date over the month, like a
-calendar icon; beside the scoreboard's numbers a big "5" read as one more stat.)
-Tapping it opens **the month popup**: the full month, paged by month, with
-the selected day named in its footer. All of it on **the scoreboard's screen**
+- **Derived, never stored** (`Models/Badge.swift`). Thirteen starter badges on
+  five ladders — runs (First run 1, Regular 10, Veteran 25, Century 100),
+  courts (Explorer 3, Court hopper 10, Cartographer 25), hosted (Host 1,
+  Commissioner 10), streak (On a roll 4, Unbroken 12), squad wins (First W 1,
+  Dynasty 10). The inputs are `HomeViewModel.badgeInputs`: the profile's
+  count and streak, `RunTally` off `completedGames` (distinct courts, runs you
+  host — the same tally "Your game" reads), and the squad's confirmed wins (0
+  until its results load; a badge is never shown as lost). Adding a badge is
+  one line in `Badge.all`; `BadgeTests` holds every ladder ascending with
+  unique ids and a low first step.
+- **"Next" is the unearned badge you're furthest along** by fraction, then
+  the one with fewest to go, then catalog order (`BadgeProgress.next`). A new
+  account's is "First run, 1 more run to go" — the card is the nudge. With
+  every badge earned the header reads "Badges" and the body says so.
+- **The card:** "Next badge" opposite "All badges ›"; the badge's symbol in
+  the accent, its name and "6 more courts to go" over a `hooprFill` track
+  filled to the fraction; then the earned badges as check-and-name capsules
+  in a `FlowLayout` (none when none is earned). The sheet (`BadgesSheet`,
+  `sheet(item:)` from `HomeTab`) lists the whole catalog under "4 of 13
+  earned": an earned row lit with a check, an unearned one with "4 of 10
+  courts" and a track. Read-only; Done closes it.
+- **Nothing celebrates a new badge yet** — no confetti, no "seen" store. A
+  badge appears in the chips the rebuild after its number crosses the line.
+- **Not `HooprBadge`**, the HOSTING / WAITLIST capsule.
+
+**The rotating scoreboard and the month tile are gone** (2026-11-11).
+`StatsScoreboard`, `RunCalendarTile`, `HomeStatsLayout`, `Motion.Scoreboard`,
+`HomeViewModel.scoreboardStats` and `RunCalendarViewModel.tile` were removed
+with their tests once "This week" and "Your game" replaced them;
+`ScoreboardHousing`, `ScoreboardScreen` and `ScoreboardMetrics`
+(`Views/Components/ScoreboardHousing.swift`) stay, for the grid and the month
+popup. Git history has the board.
+
+**The run calendar** (`RunCalendarPopup`, `RunCalendarViewModel`,
+2026-10-06 — the user's design). **Opened by the week strip** on the "This
+week" card since 2026-11-11 (by a month tile beside the scoreboard before):
+**the month popup**, the full month, paged by month, with the selected day
+named in its footer. All of it on **the scoreboard's screen**
 — `ScoreboardHousing` and `ScoreboardScreen` are shared, not copied. A game
 day's colour is `hooprScoreboardSquad`: the crest colour on the dark screen,
 and in light mode the crest's hue at `hooprSeparatorStrong`'s lightness, because
@@ -399,17 +418,6 @@ crest colours such as gold (240,194,48) fall well below 3:1 on a pale ground
   opens. It settles in from 94% on `Motion.present` — a fade under Reduce
   Motion — and the backdrop fades. It covers Home, not the tab bar: it is
   Home's overlay, so `MainTabView` is unchanged.
-- **Beside the board only while everything fits.** `HomeStatsLayout.isSideBySide`
-  is a pure function of the text size and Home's width: every scoreboard value
-  **and every run panel's label** on one line of what the 132pt tile
-  (`RunCalendarTileMetrics.width`, about the board's height at the default
-  size) leaves it, and the tile's own date. The label is what decides it now:
-  "Done this week" is 133pt at `.extraLarge` against 116pt, while every value
-  still fits, so **from `.extraLarge` the tile goes under the board** — one
-  size earlier than before, the user's call over a two-line label.
-  `ViewThatFits` can't decide it — the board takes all the width it's offered.
-  Past the cut the tile goes under the board, at its own size; with no stats
-  it shows alone. Side by side, both are stretched to the taller one's height.
 - **Every day has a zone**, a rounded square around its number (the user's
   design): **a dot per run you are on, up to three**; **three or more runs set
   the zone on fire** — the LED orange fading to `hooprScoreboardEmber`

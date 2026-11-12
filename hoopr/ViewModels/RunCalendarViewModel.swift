@@ -25,8 +25,8 @@ nonisolated struct CalendarMonth: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Backs Home's run calendar: the tile beside the scoreboard, and the month
-/// popup it opens — how many runs you are on each day of a month, and which
+/// Backs Home's run calendar: the month popup the week strip opens (the tile
+/// beside the scoreboard did, until 2026-11-11) — how many runs you are on each day of a month, and which
 /// days your squad has a season game.
 ///
 /// **Two sources, one picture.** A *run* is a `games` document you are on
@@ -98,23 +98,6 @@ final class RunCalendarViewModel: ObservableObject {
         case failed(GameError)
     }
 
-    /// The tile beside the scoreboard: this month in miniature — a lit square
-    /// for every day with something on — and what VoiceOver says about it.
-    nonisolated struct Tile: Equatable, Sendable {
-        /// "Oct" — uppercased by the type role, never by the string.
-        let monthAbbreviation: String
-        /// This month's rows of seven, `nil` for a blank.
-        let rows: [[Int?]]
-        let marks: [Int: DayMark]
-        let today: Int
-        /// Set only while your squad's games are known.
-        let squadColorKey: String?
-        let spoken: String
-        /// Whether anything in the loaded range is marked — what decides if
-        /// Home shows the calendar for someone with no stats.
-        let hasMarks: Bool
-    }
-
     /// One month as the popup draws it.
     nonisolated struct Page: Equatable, Sendable {
         let month: CalendarMonth
@@ -148,7 +131,6 @@ final class RunCalendarViewModel: ObservableObject {
         var rows: [[Int?]] { RunCalendarViewModel.rows(of: grid) }
     }
 
-    @Published private(set) var tile: Tile
     /// The month the popup is showing.
     @Published private(set) var page: Page
 
@@ -189,7 +171,6 @@ final class RunCalendarViewModel: ObservableObject {
             bounds: month.start ... month.start
         )
         self.page = page
-        tile = Self.tile(for: page, now: now, hasAnyMark: false)
 
         // Everything that can change the picture. Each hops to the next main
         // turn first: a `@Published` sink fires in `willSet`, before the
@@ -369,11 +350,6 @@ final class RunCalendarViewModel: ObservableObject {
         let currentPage = buildPage(for: current)
         let shownPage = shownMonth == current ? currentPage : buildPage(for: shownMonth)
 
-        let everyRun = fetched.values.flatMap { $0 } + live
-        let hasAnyMark = !everyRun.isEmpty || seasonGames.contains { $0.status != .cancelled }
-        let nextTile = Self.tile(for: currentPage, now: now, hasAnyMark: hasAnyMark)
-
-        if nextTile != tile { tile = nextTile }
         if shownPage != page { page = shownPage }
     }
 
@@ -453,41 +429,6 @@ final class RunCalendarViewModel: ObservableObject {
             squadGamesFailed: squadState == .unavailable,
             canGoBack: month.start > bounds.lowerBound,
             canGoForward: month.start < bounds.upperBound
-        )
-    }
-
-    /// The tile, from the current month's page: its days and marks, and the
-    /// month in one sentence for VoiceOver.
-    nonisolated static func tile(
-        for page: Page,
-        now: Date,
-        hasAnyMark: Bool,
-        calendar: Calendar = .current
-    ) -> Tile {
-        let formatter = makeFormatter(calendar: calendar)
-        formatter.setLocalizedDateFormatFromTemplate("LLL")
-
-        let spoken: String
-        if page.isLoading {
-            spoken = "\(monthName(page.month, now: now, calendar: calendar)): loading"
-        } else {
-            spoken = spokenMonth(
-                page.month,
-                runDays: page.marks.values.filter { $0.runCount > 0 }.count,
-                squadGameDays: page.squadColorKey == nil ? nil : page.marks.values.filter(\.hasSquadGame).count,
-                now: now,
-                calendar: calendar
-            )
-        }
-
-        return Tile(
-            monthAbbreviation: formatter.string(from: now),
-            rows: page.rows,
-            marks: page.marks,
-            today: calendar.component(.day, from: now),
-            squadColorKey: page.squadColorKey,
-            spoken: spoken,
-            hasMarks: hasAnyMark
         )
     }
 

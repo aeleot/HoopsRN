@@ -42,14 +42,8 @@ import UIKit
 /// oversize and slid inside its clip), and under Reduce Motion it is a still
 /// frame.
 ///
-/// **And a third, which is a change on a clock: the stats scoreboard**
-/// (`Scoreboard`, Home). Its panels take turns, one sliding across as the next
-/// arrives every `Scoreboard.dwell` seconds. Each slide is an ordinary
-/// animated change, so the screen still draws in its final state first; what
-/// is new is that a timer makes the change. Bounded harder than the others,
-/// because it moves text: a visible pause control (WCAG 2.2.2), nothing at all
-/// under Reduce Motion or VoiceOver (every panel shown at once instead), and
-/// no timer while it is scrolled away or the app is in the background.
+/// (A third, the rotating stats scoreboard, left Home on 2026-11-11 with its
+/// `Scoreboard` clock: four numbers fit at once, so nothing takes turns.)
 ///
 /// The static `Animation` and `AnyTransition` members read
 /// `UIAccessibility.isReduceMotionEnabled`, the setting SwiftUI's
@@ -247,44 +241,6 @@ enum Motion {
                 width: amplitude * CGFloat(cos(angle)),
                 height: amplitude * verticalRatio * CGFloat(sin(angle))
             )
-        }
-    }
-    /// Home's stats scoreboard (`StatsScoreboard`): how long a panel holds,
-    /// and how the next one arrives.
-    enum Scoreboard {
-        /// Long enough to read a label and a number twice; short enough that
-        /// five panels come round in under half a minute.
-        static let dwell: TimeInterval = 4
-
-        /// Whether the panels take turns at all, or are shown all at once.
-        ///
-        /// All at once under Reduce Motion, and under VoiceOver — which reads
-        /// the screen as one sentence, so a picture changing under it would
-        /// say something the sentence doesn't.
-        static func isStatic(reduceMotion: Bool, voiceOver: Bool) -> Bool {
-            reduceMotion || voiceOver
-        }
-
-        /// Whether the next panel is due to come in. Only with something to
-        /// rotate to, not paused, on screen, with the app in front — the timer
-        /// is the only cost this has, so it never runs for nobody.
-        static func advances(
-            panelCount: Int,
-            isPaused: Bool,
-            isOnScreen: Bool,
-            isActive: Bool,
-            reduceMotion: Bool,
-            voiceOver: Bool
-        ) -> Bool {
-            panelCount > 1 && !isPaused && isOnScreen && isActive
-                && !isStatic(reduceMotion: reduceMotion, voiceOver: voiceOver)
-        }
-
-        /// The next panel slides in across the screen as this one slides out,
-        /// like a board changing over. A cross-fade under Reduce Motion —
-        /// which doesn't rotate, so this is only a guard.
-        static func slide(reduceMotion: Bool) -> AnyTransition {
-            reduceMotion ? .opacity : .push(from: .trailing)
         }
     }
 }

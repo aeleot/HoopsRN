@@ -28,7 +28,7 @@ import SwiftUI
 /// heights for what is three kinds of button) and the `ProfileView` row gap of
 /// 10 are all off this scale on purpose and stay as they are: they are
 /// composition decisions.
-enum Spacing {
+nonisolated enum Spacing {
 
     // MARK: - The scale
 

@@ -96,11 +96,12 @@ Still to do:
 - **A VoiceOver sweep.** The simulator tool's accessibility-tree read wasn't
   available, so nothing about labels, order or traits was checked live — Home's
   band as one element that opens Runs, the inbox's blocked squad invite
-  reading its reason, the gallery's controls. Added 2026-10-05: **Home's stats
-  scoreboard under VoiceOver** — it should stop rotating, list every panel and
-  read as one sentence (`Motion.Scoreboard.isStatic`); the rule is unit-tested
-  and the Reduce Motion layout it shares was checked on the simulator, but
-  nothing has run it with VoiceOver on. Also the "Tonight nearby" preview's
+  reading its reason, the gallery's controls. Added 2026-11-11, replacing the
+  rotating scoreboard's item (the board is gone): **Home's new cards under
+  VoiceOver** — the "This week" strip as one button that names only the days
+  with something on, the "Your game" grid as one sentence, the "Next badge"
+  card's three elements and the badges sheet's rows — none run with VoiceOver
+  on. Also the "Tonight nearby" preview's
   single element ("Nothing on nearby yet", hint "Opens the map.").
   Added 2026-10-06: **Home's run calendar under VoiceOver** — the tile as one
   button reading "October: runs on 3 days, squad games on 1 day" (or "…:

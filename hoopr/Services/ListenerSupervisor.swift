@@ -203,9 +203,10 @@ final class ListenerSupervisor {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.retryNow()
-                self?.onForeground?()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.retryNow()
+                self.onForeground?()
             }
         }
         #endif

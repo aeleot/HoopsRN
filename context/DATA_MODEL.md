@@ -435,6 +435,35 @@ the built app's `Info.plist` registers `InviteLink.scheme`.
 default `MainActor` isolation would otherwise keep it from the nonisolated
 rules that call it.
 
+## `Badge`, `BadgeProgress`, `BadgeInputs` and `RunTally`
+
+Home's badges (2026-11-11), pure and `nonisolated`, in `Models/Badge.swift`.
+`Badge` is a threshold (`target`) on a `Metric` — `runs`, `courts`, `hosted`,
+`streak`, `squadWins` — with a stable `id`, a `name`, a one-line `goal`, and
+the ladder's symbol; `Badge.all` is the starter catalog in sheet order.
+`BadgeInputs` holds the five numbers; `BadgeProgress.all(for:)` measures the
+catalog against them, and `next(in:)` / `earned(in:)` pick the card's badge and
+chips. `countText` clamps ("10 of 10 runs", never "27 of 10"); `remainingText`
+is "6 more courts to go" or "Earned". `RunTally.make(completedGames:userId:)`
+is the one pass over the completed snapshot — distinct `courtId`s and runs with
+you as `hostId` — that both the badges and "Your game" read. **Nothing is
+stored**: a badge is as trustworthy as its number, no more (see `Game` on the
+self-reported counts). Not `HooprBadge`, the status capsule.
+
+## `WeekProgress`
+
+Home's "This week" card (2026-11-11), pure and `nonisolated`. Built from
+`completedGames` and `queuedGames` by `make(completed:upcoming:now:calendar:)`:
+seven `Day`s Monday to Sunday (number, initial, weekday name, `DayState` of
+`open`/`done`/`booked`, `isToday`), plus `done` and `booked` counts. **Local
+calendar, by `scheduledTime`, Monday forced first** — deliberately not the
+streak's UTC ISO week by `completedAt` (see `Game` above), so the two can
+disagree about a run late on a Sunday. Done outranks booked on a day; booked
+means `isVisible(at:)` and not already done. `segments(done:booked:goal:)`
+draws the bar (never longer than the goal); `caption`, `headlineUnit`,
+`streakText` and `spokenStrip` are its words. The goal itself is device-only
+(`WeeklyGoalStore`, `UserDefaults`), not a model field.
+
 ## `Distance`
 
 Miles conversion and the `"1.2 mi"` / `"12 mi"` format rule, in one place. The

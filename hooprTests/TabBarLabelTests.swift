@@ -113,10 +113,7 @@ final class TabBarLabelTests: XCTestCase {
         // window's override doesn't reach a child controller's own trait
         // collection, and this one demonstrably does — the controller reports
         // the category back even though the bar then clamps it.
-        host.setOverrideTraitCollection(
-            UITraitCollection(preferredContentSizeCategory: category),
-            forChild: host
-        )
+        host.traitOverrides.preferredContentSizeCategory = category
         window.layoutIfNeeded()
         host.view.layoutIfNeeded()
 

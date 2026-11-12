@@ -77,7 +77,7 @@ final class MatchmakingViewModel: ObservableObject {
     @Published private(set) var duplicateGames: [SeasonGame] = []
 
     /// Which screen the matchmaking card is showing.
-    enum Phase: Equatable {
+    nonisolated enum Phase: Equatable {
         /// No ticket worth showing, and no match — "Find a match".
         case idle
         /// Queued and looking.

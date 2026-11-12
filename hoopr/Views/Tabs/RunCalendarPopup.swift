@@ -464,7 +464,7 @@ nonisolated enum RunCalendarMetrics {
     /// `contentWidth` wide, Home's content width, as it sits inside the page
     /// margins — plus the bleed on both sides, over seven.
     static func columnWidth(contentWidth: CGFloat = HomeHeroMetrics.contentWidth) -> CGFloat {
-        (StatsScoreboardMetrics.innerWidth(cardWidth: contentWidth) + gridBleed * 2) / 7
+        (ScoreboardMetrics.innerWidth(cardWidth: contentWidth) + gridBleed * 2) / 7
     }
 
     /// A zone's width: its column, less the inset on each side.
