@@ -10,9 +10,10 @@ import Foundation
 /// costing no extra Firestore read.
 ///
 /// One write lives here too, and it's the exception to "just reshapes what's
-/// already published": whenever `GameService.completedGames` delivers a new
-/// snapshot, this recalculates participation stats and writes them back via
-/// `UserProfileService.refreshStats`. `HomeViewModel` is where both services
+/// already published": when `GameService.completedGames` says something the
+/// profile doesn't already hold, this writes the participation stats back via
+/// `UserProfileService.refreshStats` (`statsNeedingWrite` decides; an
+/// unchanged snapshot writes nothing). `HomeViewModel` is where both services
 /// are already held for the subscriptions below, so that's the trigger point
 /// rather than a new dependency between the two services themselves.
 /// Wraps the two profile fields the stats subscription cares about so
@@ -378,10 +379,6 @@ final class HomeViewModel: ObservableObject {
             .sink { [weak self] isRecovering in self?.isRecovering = isRecovering }
             .store(in: &cancellables)
 
-        // The one write in this file — see the type doc comment. Guarded on
-        // a non-empty snapshot so a brand-new account with zero completions
-        // never issues a write; `refreshStats` only has meaningful lazy-init
-        // work to do once there's at least one completed run.
         gameService.$completedGames
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -389,14 +386,95 @@ final class HomeViewModel: ObservableObject {
                 guard let self else { return }
                 self.rebuildWeek(completed: completedGames)
                 self.rebuildYourGame(completedGames: completedGames)
-                guard let uid = self.gameService.currentUserId, !completedGames.isEmpty else {
-                    return
-                }
-                Task {
-                    try? await self.userProfileService.refreshStats(for: uid, using: completedGames)
-                }
             }
             .store(in: &cancellables)
+
+        // The one write in this file — see the type doc comment. Paired with
+        // the profile rather than fired off `completedGames` alone, because
+        // the question is whether the profile already says what the snapshot
+        // says, and on a cold launch either can arrive first.
+        gameService.$completedGames
+            .removeDuplicates()
+            .combineLatest(userProfileService.$currentProfile)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] completedGames, profile in
+                self?.refreshStatsIfNeeded(completedGames: completedGames, profile: profile)
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - Writing the stats back
+
+    /// The completed-games snapshot `attemptedStats` was worked out from.
+    private var statsSnapshot: [Game] = []
+
+    /// The stats last handed to `refreshStats`, whatever came of the write.
+    /// Cleared when `completedGames` changes — see `statsNeedingWrite`.
+    private var attemptedStats: ParticipationStats?
+
+    private func refreshStatsIfNeeded(completedGames: [Game], profile: UserProfile?) {
+        if completedGames != statsSnapshot {
+            statsSnapshot = completedGames
+            attemptedStats = nil
+        }
+
+        let uid = gameService.currentUserId
+        guard let uid, let stats = Self.statsNeedingWrite(
+            completedGames: completedGames,
+            profile: profile,
+            userId: uid,
+            lastAttempt: attemptedStats
+        ) else { return }
+
+        attemptedStats = stats
+        Task {
+            try? await self.userProfileService.refreshStats(for: uid, to: stats)
+        }
+    }
+
+    /// The stats to write to the profile, or `nil` when there is nothing to
+    /// send.
+    ///
+    /// **Until 2026-11-13 every non-empty `completedGames` snapshot wrote**,
+    /// changed or not. The write stamps `updatedAt`, so each one was a real
+    /// write followed by a profile snapshot to every subscriber — on every
+    /// cold launch and every listener re-attach. Four reasons now to send
+    /// nothing:
+    ///
+    /// - **No completions.** A brand-new account never issues a write;
+    ///   `refreshStats` only has lazy-init work to do once there is one.
+    /// - **No profile yet, or somebody else's.** The comparison below needs
+    ///   the stored numbers, and `updateData` needs the document. The profile
+    ///   arriving re-asks the question, so nothing is lost by waiting.
+    /// - **The profile already holds these numbers.** The common case.
+    /// - **These exact numbers were the last ones tried** (`lastAttempt`).
+    ///   Without this a refused write loops: the local echo shows the new
+    ///   numbers, the server's rejection reverts them, the reverted snapshot
+    ///   lands here as a mismatch, and the same write goes out again. One
+    ///   attempt per `completedGames` snapshot is what the old code made, and
+    ///   the caller clears `lastAttempt` on a new snapshot to keep it so.
+    ///
+    /// The streak is read against `now`, so it lapses on its own when a week
+    /// passes without a run — which shows up here as a mismatch with the
+    /// stored streak, and is written. That is the one case where the numbers
+    /// move without `completedGames` moving.
+    ///
+    /// `nonisolated static` and pure, like every other rule on this type, so
+    /// the suite can pin it without a service.
+    nonisolated static func statsNeedingWrite(
+        completedGames: [Game],
+        profile: UserProfile?,
+        userId: String?,
+        lastAttempt: ParticipationStats?,
+        now: Date = Date()
+    ) -> ParticipationStats? {
+        guard let userId, !completedGames.isEmpty,
+              let profile, profile.id == userId
+        else { return nil }
+
+        let stats = ParticipationStats(completedGames: completedGames, now: now)
+        guard !stats.isStored(on: profile), stats != lastAttempt else { return nil }
+        return stats
     }
 
     // MARK: - Choosing the next run

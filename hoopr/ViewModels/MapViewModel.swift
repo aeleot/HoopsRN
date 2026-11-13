@@ -152,14 +152,21 @@ final class MapViewModel: ObservableObject {
     /// This replaced a stored count map. Holding the games rather than their
     /// tally is what lets the sheet show *when* a run is and whether it has
     /// room, instead of reducing all of that to a pin colour.
-    @Published private(set) var gamesByCourtID: [String: [Game]] = [:]
+    @Published private(set) var gamesByCourtID: [String: [Game]] = [:] {
+        didSet { gameCountByCourtID = gamesByCourtID.mapValues(\.count) }
+    }
 
     /// How many games are scheduled **today** at each court. Feeds the map's
     /// pins via `CourtHeat` and their numeric badges.
     ///
-    /// Derived rather than stored alongside `gamesByCourtID`, so the two can't
-    /// drift out of step.
-    var gameCountByCourtID: [String: Int] { gamesByCourtID.mapValues(\.count) }
+    /// Stored, but set only by `gamesByCourtID`'s `didSet`, so the two still
+    /// can't drift out of step. It was computed, which built a new dictionary
+    /// on every read — and `MapTab` reads it on every body evaluation,
+    /// including each frame of a sheet drag. Holding one dictionary is also
+    /// what lets `MapView` tell at a glance that the counts haven't changed
+    /// (`CourtPinRestyle`). Not `@Published` on its own: `gamesByCourtID`
+    /// already announces the change that sets it.
+    private(set) var gameCountByCourtID: [String: Int] = [:]
 
     // MARK: - Tuning
 

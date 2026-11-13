@@ -242,8 +242,9 @@ final class CourtMarkerView: MKAnnotationView {
     /// called on every restyle, and restarting would stutter every busy pin
     /// each time a run was booked anywhere.
     ///
-    /// Reduce Motion is read here, per configure, rather than observed: a
-    /// change to it reaches the pins on the next restyle.
+    /// Reduce Motion is read here, per configure, rather than observed by the
+    /// pin: `MapView` watches the setting and restyles every pin when it
+    /// changes.
     private func glow() {
         // `hooprCourtGlow`, not the heat colour: see there. Dynamic, which is
         // why the halo is a view.
@@ -335,6 +336,10 @@ struct MapView: UIViewRepresentable {
     /// region south by half that coverage centres the target in the visible gap.
     var northBias: Double = MapFraming.fallbackNorthBias
 
+    /// Read so that a change to it re-runs `updateUIView`, which then
+    /// restyles every pin — see `restylePins`.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private func biasedNorth(_ region: MKCoordinateRegion) -> MKCoordinateRegion {
         MKCoordinateRegion(
             center: CLLocationCoordinate2D(
@@ -391,46 +396,93 @@ struct MapView: UIViewRepresentable {
         return mapView
     }
 
+    /// **Does nothing when nothing changed, and that is most calls.** SwiftUI
+    /// runs this on every update of `MapTab`, which includes each frame of a
+    /// sheet drag. It used to rebuild two ID sets over the whole dataset and
+    /// re-run `configureAsCourt` on every pin each time (until 2026-11-13);
+    /// now each half is skipped unless its own input moved, and the three
+    /// comparisons that decide so are pointer-cheap in the steady state — an
+    /// array and a dictionary that share storage with the ones last applied
+    /// compare equal without being walked.
     func updateUIView(_ mapView: MKMapView, context: Context) {
-        context.coordinator.parent = self
+        let coordinator = context.coordinator
+        coordinator.parent = self
 
-        let existing = mapView.annotations.compactMap { $0 as? CourtAnnotation }
-        let existingIds = Set(existing.map { $0.court.id })
-        let newIds = Set(courts.map { $0.id })
+        placeAnnotations(on: mapView, coordinator: coordinator)
+        restylePins(on: mapView, coordinator: coordinator)
 
-        let toRemove = existing.filter { !newIds.contains($0.court.id) }
-        let toAdd = courts.filter { !existingIds.contains($0.id) }
-
-        if !toRemove.isEmpty {
-            mapView.removeAnnotations(toRemove)
-        }
-        if !toAdd.isEmpty {
-            mapView.addAnnotations(toAdd.map { CourtAnnotation(court: $0) })
-        }
-
-        // `viewFor` only runs when a view is created or recycled, so selection
-        // *and* heat-colour styling both have to be re-applied to the views
-        // already on screen — the count backing a pin's colour can change
-        // (a game gets booked) without the set of courts or the selection
-        // changing at all, which is exactly the case `viewFor` never re-runs
-        // for.
-        for case let court as CourtAnnotation in mapView.annotations {
-            guard let markerView = mapView.view(for: court) as? CourtMarkerView
-            else { continue }
-            markerView.configureAsCourt(
-                color: heatColor(for: court.court),
-                gameCount: gameCountByCourtID[court.court.id] ?? 0,
-                isSelected: court.court.id == selectedCourtID
-            )
-        }
-
-        if let trigger = recenterTrigger, trigger.id != context.coordinator.lastRecenterId {
-            context.coordinator.lastRecenterId = trigger.id
+        if let trigger = recenterTrigger, trigger.id != coordinator.lastRecenterId {
+            coordinator.lastRecenterId = trigger.id
             let region = MKCoordinateRegion(
                 center: trigger.center,
                 span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
             )
             mapView.setRegion(biasedNorth(region), animated: true)
+        }
+    }
+
+    /// Diffs by `court.id` — set difference in both directions, then the
+    /// delta only. Never a wholesale reload: that drops the current selection
+    /// and re-animates every pin.
+    private func placeAnnotations(on mapView: MKMapView, coordinator: Coordinator) {
+        guard courts != coordinator.placedCourts else { return }
+        coordinator.placedCourts = courts
+
+        let newIds = Set(courts.map(\.id))
+        let removed = coordinator.annotationsByCourtID.filter { !newIds.contains($0.key) }
+        let added = courts
+            .filter { coordinator.annotationsByCourtID[$0.id] == nil }
+            .map { CourtAnnotation(court: $0) }
+
+        if !removed.isEmpty {
+            mapView.removeAnnotations(Array(removed.values))
+            for id in removed.keys { coordinator.annotationsByCourtID[id] = nil }
+        }
+        if !added.isEmpty {
+            mapView.addAnnotations(added)
+            for annotation in added {
+                coordinator.annotationsByCourtID[annotation.court.id] = annotation
+            }
+        }
+    }
+
+    /// Re-applies heat and selection styling to the pins whose inputs moved.
+    ///
+    /// `viewFor` only runs when a view is created or recycled, so a view
+    /// already on screen has to be restyled here — the count behind a pin's
+    /// colour can change (a game gets booked) without the set of courts or
+    /// the selection changing at all, which is exactly the case `viewFor`
+    /// never re-runs for. **Which** pins is `CourtPinRestyle`'s answer. A pin
+    /// with no view yet is skipped: `viewFor` configures it from `parent`,
+    /// which is already this update's values, when MapKit builds it.
+    ///
+    /// Reduce Motion is the one input that touches every pin at once — it
+    /// decides whether a busy pin's glow animates — so a change to it
+    /// restyles them all, as does the first call.
+    private func restylePins(on mapView: MKMapView, coordinator: Coordinator) {
+        let everyPin = coordinator.styledReduceMotion != reduceMotion
+        let stale = everyPin
+            ? Set(coordinator.annotationsByCourtID.keys)
+            : CourtPinRestyle.staleCourtIDs(
+                oldCounts: coordinator.styledCounts,
+                newCounts: gameCountByCourtID,
+                oldSelection: coordinator.styledSelection,
+                newSelection: selectedCourtID
+            )
+
+        coordinator.styledCounts = gameCountByCourtID
+        coordinator.styledSelection = selectedCourtID
+        coordinator.styledReduceMotion = reduceMotion
+
+        for courtID in stale {
+            guard let annotation = coordinator.annotationsByCourtID[courtID],
+                  let markerView = mapView.view(for: annotation) as? CourtMarkerView
+            else { continue }
+            markerView.configureAsCourt(
+                color: heatColor(for: annotation.court),
+                gameCount: gameCountByCourtID[courtID] ?? 0,
+                isSelected: courtID == selectedCourtID
+            )
         }
     }
 
@@ -441,6 +493,20 @@ struct MapView: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: MapView
         var lastRecenterId: UUID?
+
+        // What `updateUIView` last applied, so the next call can tell what
+        // moved. Written only there.
+
+        /// The dataset the annotations were last diffed against.
+        var placedCourts: [Court] = []
+        /// The annotation on the map for each court — how a restyle finds one
+        /// pin by `Court.id` without walking `mapView.annotations`.
+        var annotationsByCourtID: [String: CourtAnnotation] = [:]
+        /// The counts and selection the pins were last styled with.
+        var styledCounts: [String: Int] = [:]
+        var styledSelection: String?
+        /// `nil` until the first update, which therefore styles every pin.
+        var styledReduceMotion: Bool?
 
         init(parent: MapView) {
             self.parent = parent

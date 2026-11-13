@@ -397,25 +397,25 @@ final class UserProfileService: ObservableObject {
         }
     }
 
-    /// Recalculates participation stats from the signed-in user's completed
-    /// games and writes them back to the profile — the single place that
-    /// computes or writes `completedGameCount`/`participationStreak`/
-    /// `lastCompletedAt`. `HomeViewModel` calls this whenever
-    /// `GameService.completedGames` delivers a new snapshot.
+    /// Writes the signed-in user's participation stats back to the profile —
+    /// the single place that writes `completedGameCount`/
+    /// `participationStreak`/`lastCompletedAt`. The numbers are worked out by
+    /// `ParticipationStats` from the completed-games snapshot.
     ///
-    /// `completedGames` is expected sorted `completedAt` descending, matching
-    /// how `GameService` queries them, so `lastCompletedAt` is simply its
-    /// first element.
+    /// **Unconditional: whether the write is needed is the caller's question.**
+    /// `HomeViewModel` asks it (`statsNeedingWrite`) and only calls this when
+    /// the profile doesn't already hold these numbers, because the
+    /// `updatedAt` stamp below makes even an unchanged write a real one.
     ///
     /// Silent on failure, like `writeSearchKey`: nothing the user did
     /// triggered this write, so there's no action for an error banner to ask
     /// them to retry — it just runs again on the next snapshot.
-    func refreshStats(for userId: String, using completedGames: [Game]) async throws {
+    func refreshStats(for userId: String, to stats: ParticipationStats) async throws {
         do {
             try await database.collection(Collection.users).document(userId).updateData([
-                Field.completedGameCount: completedGames.count,
-                Field.participationStreak: Game.calculateStreak(from: completedGames),
-                Field.lastCompletedAt: completedGames.first?.completedAt.map(Timestamp.init(date:))
+                Field.completedGameCount: stats.completedGameCount,
+                Field.participationStreak: stats.participationStreak,
+                Field.lastCompletedAt: stats.lastCompletedAt.map(Timestamp.init(date:))
                     ?? FieldValue.delete(),
                 Field.updatedAt: FieldValue.serverTimestamp(),
             ])

@@ -280,6 +280,61 @@ nonisolated extension Game {
     }
 }
 
+/// The three numbers `UserProfileService.refreshStats` denormalizes onto the
+/// profile, worked out from the completed-games snapshot.
+///
+/// A value rather than three loose arguments so that **what would be written
+/// can be compared with what is already stored** before anything is sent. The
+/// write stamps `updatedAt` with a server timestamp, so sending it unchanged
+/// still changed the document — one write and one profile snapshot on every
+/// launch and every listener re-attach, for numbers that had not moved.
+nonisolated struct ParticipationStats: Equatable, Sendable {
+    let completedGameCount: Int
+    let participationStreak: Int
+    let lastCompletedAt: Date?
+
+    /// How far apart two `lastCompletedAt` values may sit and still be the
+    /// same instant. Firestore keeps microseconds and a `Date` round-trips
+    /// through a `Double`, so the value read back is not bit-for-bit the one
+    /// written; a millisecond is far past that and far short of two runs.
+    static let timestampTolerance: TimeInterval = 0.001
+
+    init(completedGameCount: Int, participationStreak: Int, lastCompletedAt: Date?) {
+        self.completedGameCount = completedGameCount
+        self.participationStreak = participationStreak
+        self.lastCompletedAt = lastCompletedAt
+    }
+
+    /// `completedGames` sorted `completedAt` descending, as `GameService`
+    /// queries them — so the most recent completion is the first element.
+    init(completedGames: [Game], now: Date = Date()) {
+        self.init(
+            completedGameCount: completedGames.count,
+            participationStreak: Game.calculateStreak(from: completedGames, now: now),
+            lastCompletedAt: completedGames.first?.completedAt
+        )
+    }
+
+    /// Whether `profile` already holds exactly these numbers.
+    ///
+    /// A field the profile has never had written is *not* a match, even for a
+    /// zero: absent means `refreshStats` has yet to run for this account.
+    func isStored(on profile: UserProfile) -> Bool {
+        guard profile.completedGameCount == completedGameCount,
+              profile.participationStreak == participationStreak
+        else { return false }
+
+        switch (profile.lastCompletedAt, lastCompletedAt) {
+        case (nil, nil):
+            return true
+        case let (stored?, computed?):
+            return abs(stored.timeIntervalSince(computed)) <= Self.timestampTolerance
+        default:
+            return false
+        }
+    }
+}
+
 // MARK: - Presentation helpers
 
 nonisolated extension Game {

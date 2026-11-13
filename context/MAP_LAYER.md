@@ -91,6 +91,13 @@ when the shell moved — worth re-checking if the top chrome grows.
 `removeAnnotations` / `addAnnotations` on the delta only. Never reload
 wholesale: a full reset drops the current selection and re-animates every pin.
 
+**The diff is skipped when `courts` hasn't changed** (2026-11-13,
+`placeAnnotations`). `updateUIView` runs on every SwiftUI update of `MapTab`,
+including each frame of a sheet drag, and the dataset is published once. The
+`Coordinator` keeps the array it last diffed against (`placedCourts`) and an
+index of the annotations it placed (`annotationsByCourtID`), which is also how
+a restyle finds one pin by court ID. `updateUIView` is the only writer of both.
+
 `canShowCallout = false` on the marker view is deliberate — the bottom sheet
 owns detail display, so MapKit's callout would be a competing surface.
 
@@ -234,7 +241,9 @@ opposite of what the colour is supposed to mean.
 **Where the count comes from.** `MapViewModel.gameCountsByCourt` (see
 `ARCHITECTURE.md`) buckets `GameService`'s `queuedGames` + `publicGames` by
 court for the current calendar day, and publishes it as
-`gameCountByCourtID: [String: Int]`. `MapTab` threads that straight into
+`gameCountByCourtID: [String: Int]` — stored since 2026-11-13, set only by
+`gamesByCourtID`'s `didSet`, so one dictionary is handed over until the counts
+change. `MapTab` threads that straight into
 `MapView`, which is the only thing that ever calls `CourtHeat`:
 
 `MapView.heatColor(for:)` looks up a single court's own count, and since
@@ -249,12 +258,22 @@ private run this account isn't part of; it can only ever show what the read
 rule already let this account see. See `PRODUCT_OVERVIEW.md` for the
 user-facing description.
 
-**Why colour has to be re-applied on every `updateUIView`.** `viewFor` only
+**Why colour has to be re-applied in `updateUIView`.** `viewFor` only
 runs when MapKit creates or recycles a view, but a pin's count can change with
 no annotation being added, removed, or reselected — someone just booked a game.
-So `updateUIView` walks every `CourtAnnotation` on screen and re-runs
-`configureAsCourt`, which re-applies both the heat colour and the selection
-styling.
+So `updateUIView` (`restylePins`) re-runs `configureAsCourt`, which re-applies
+both the heat colour and the selection styling.
+
+**Only on the pins whose inputs moved** (2026-11-13). It used to walk every
+`CourtAnnotation` on every update — all 214, on each frame of a sheet drag.
+`CourtPinRestyle.staleCourtIDs` (`Support/`, pure, `CourtPinRestyleTests`) now
+names the courts to restyle from what the `Coordinator` last applied: a court
+whose count differs — a court absent from the dictionary counts as 0, so a pin
+cooling back to quiet is caught as a key that disappeared — and both ends of a
+selection change. Two cases restyle every pin: the first update, and a change
+to Reduce Motion, which `MapView` reads from the environment for exactly that
+reason (it decides whether a busy pin's glow animates). A pin with no view yet
+is skipped; `viewFor` configures it from the same values when MapKit builds it.
 
 ## There is no clustering
 
@@ -820,9 +839,11 @@ nearby-list row — already open this card, so one button serves both. See
 - **A pin's count label comes from `CourtHeat.labelColor(forGameCount:)`, never
   `hooprOnBrand`.** Black is 4.01:1 and 3.43:1 on the two deepest tiers; the
   label is white from tier 3. `configureAsCourt` sets it on every call.
-  `updateUIView`'s restyle loop must keep re-running `configureAsCourt` over
-  the on-screen annotations — a loop that skips it silently stops recolouring
-  pins the moment counts change without an annotation being added or removed.
+  `updateUIView`'s restyle loop must keep re-running `configureAsCourt` on
+  every pin `CourtPinRestyle.staleCourtIDs` names — a loop that skips one
+  silently stops recolouring it the moment its count changes without an
+  annotation being added or removed. **Anything new a pin draws from must be
+  added to that rule**, or the pin goes stale the same way.
 - **A pin's *number* is the primary activity signal; the colour reinforces it.**
   `configureAsCourt` sets the count label and the glyph unconditionally on both
   branches, or a recycled view carries the previous court's badge. The disc

@@ -1,6 +1,7 @@
 import Combine
 import CoreLocation
 import Foundation
+import UIKit
 
 /// Backs the Local Runs tab: the runs you're in, and the discoverable ones
 /// within your preferred radius.
@@ -100,6 +101,21 @@ final class LocalRunsViewModel: ObservableObject {
 
     @Published private(set) var queued: [Listing] = []
     @Published private(set) var nearby: [Listing] = []
+
+    /// Every run you can see, soonest first, and the three views of it the
+    /// tab draws: the board's day sections, the band's week strip, and the
+    /// count of runs past the strip's last day.
+    ///
+    /// **Stored, and built once per `rebuild()`** (2026-11-13). All four were
+    /// computed properties, each re-deriving the timeline from `queued` and
+    /// `nearby` — a merge and a sort — and `LocalRunsTab` reads them seven
+    /// times in one body, on every render. They only change when `queued` or
+    /// `nearby` do, or when the day turns, and `rebuild()` runs for both.
+    @Published private(set) var timeline: [TimelineEntry] = []
+    @Published private(set) var sections: [DaySection] = []
+    @Published private(set) var weekStrip: [DaySummary] = []
+    @Published private(set) var laterCount = 0
+
     @Published private(set) var errorMessage: String?
 
     /// A listener died and `GameService` is re-attaching it. Distinguishes a
@@ -251,6 +267,17 @@ final class LocalRunsViewModel: ObservableObject {
                 self?.hasLoaded = hasLoaded
             }
             .store(in: &cancellables)
+
+        // Midnight or a time-zone change, delivered after the fact if the app
+        // was in the background for it. The sections and the strip are keyed
+        // by day and stored now, so nothing else would move "Today" on a
+        // board no snapshot has touched. `RunCalendarViewModel` listens for
+        // the same reason.
+        NotificationCenter.default
+            .publisher(for: UIApplication.significantTimeChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.rebuild() }
+            .store(in: &cancellables)
     }
 
     // MARK: - Derivation
@@ -285,6 +312,13 @@ final class LocalRunsViewModel: ObservableObject {
                 guard let distance = listing.distanceMeters else { return false }
                 return distance <= radiusMeters
             }
+
+        // One merge and sort, shared by everything derived from it.
+        let timeline = Self.timeline(queued: queued, nearby: nearby)
+        self.timeline = timeline
+        sections = Self.sections(timeline: timeline, now: now)
+        weekStrip = Self.weekStrip(timeline: timeline, now: now)
+        laterCount = Self.laterCount(timeline: timeline, now: now)
     }
 
     private func listing(
@@ -491,12 +525,7 @@ final class LocalRunsViewModel: ObservableObject {
         var id: String { listing.id }
     }
 
-    /// Every run you can see tonight, soonest first.
-    var timeline: [TimelineEntry] {
-        Self.timeline(queued: queued, nearby: nearby)
-    }
-
-    /// Merges the two lists into one board.
+    /// Merges the two lists into one board — what `timeline` holds.
     ///
     /// **`queued` is walked first, and that is the whole correctness of this
     /// function.** A run you host publicly arrives on *both* listeners, so the
@@ -554,36 +583,37 @@ final class LocalRunsViewModel: ObservableObject {
     /// How many days the strip shows.
     nonisolated static let stripLength = 7
 
-    var weekStrip: [DaySummary] {
-        Self.weekStrip(timeline: timeline, now: Date())
-    }
-
     /// Today and the six days after it, each with its runs counted. A run
     /// from late last night, still listed inside `Game.visibilityGrace`, counts
     /// toward today — the strip has no column for yesterday, and the run is
     /// still on the board.
+    ///
+    /// One pass over the timeline, tallying by day, rather than a filter of
+    /// the whole timeline for each of the seven columns.
     nonisolated static func weekStrip(
         timeline: [TimelineEntry],
         now: Date,
         calendar: Calendar = .current
     ) -> [DaySummary] {
         let today = calendar.startOfDay(for: now)
-        let days = (0..<stripLength).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+        var tally: [Date: (total: Int, yours: Int)] = [:]
 
-        return days.map { day in
-            let onDay = timeline.filter { entry in
-                let runDay = max(calendar.startOfDay(for: entry.listing.game.scheduledTime), today)
-                return runDay == day
-            }
-            return DaySummary(day: day, total: onDay.count, yours: onDay.filter(\.isYours).count)
+        for entry in timeline {
+            let runDay = max(calendar.startOfDay(for: entry.listing.game.scheduledTime), today)
+            tally[runDay, default: (0, 0)].total += 1
+            if entry.isYours { tally[runDay, default: (0, 0)].yours += 1 }
         }
+
+        return (0..<stripLength)
+            .compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+            .map { day in
+                let counts = tally[day] ?? (0, 0)
+                return DaySummary(day: day, total: counts.total, yours: counts.yours)
+            }
     }
 
-    /// Runs on the board after the strip's last day — "2 later".
-    var laterCount: Int {
-        Self.laterCount(timeline: timeline, now: Date())
-    }
-
+    /// Runs on the board after the strip's last day — "2 later". What
+    /// `laterCount` holds.
     nonisolated static func laterCount(
         timeline: [TimelineEntry],
         now: Date,
@@ -611,13 +641,9 @@ final class LocalRunsViewModel: ObservableObject {
         var id: Date { day }
     }
 
-    var sections: [DaySection] {
-        Self.sections(timeline: timeline, now: Date())
-    }
-
     /// Consecutive runs on the same day, in the timeline's own order. Last
     /// night's run still inside the grace window files under today, as it does
-    /// on the strip.
+    /// on the strip. What `sections` holds.
     nonisolated static func sections(
         timeline: [TimelineEntry],
         now: Date,
@@ -625,15 +651,28 @@ final class LocalRunsViewModel: ObservableObject {
     ) -> [DaySection] {
         let today = calendar.startOfDay(for: now)
         var sections: [DaySection] = []
+        // The section being filled. Collected here and closed once, rather
+        // than rebuilding the last section — and copying its entries — for
+        // every run added to it.
+        var openDay: Date?
+        var openEntries: [TimelineEntry] = []
+
+        func close() {
+            if let day = openDay {
+                sections.append(DaySection(day: day, entries: openEntries))
+            }
+        }
 
         for entry in timeline {
             let day = max(calendar.startOfDay(for: entry.listing.game.scheduledTime), today)
-            if let last = sections.last, last.day == day {
-                sections[sections.count - 1] = DaySection(day: day, entries: last.entries + [entry])
-            } else {
-                sections.append(DaySection(day: day, entries: [entry]))
+            if day != openDay {
+                close()
+                openDay = day
+                openEntries = []
             }
+            openEntries.append(entry)
         }
+        close()
         return sections
     }
 
