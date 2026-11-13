@@ -367,10 +367,10 @@ final class SquadViewModel: ObservableObject {
     /// The matchmaking pool key for a squad created at `anchor`: the `city` of
     /// the nearest court in the bundled dataset.
     ///
-    /// `Court.city` is the region key for v1 — the dataset is six Triangle
-    /// cities and every court carries one. `plans/SCALE_UP.md` S1.1 defines a
-    /// real region key for multi-city delivery; when it ships this returns that
-    /// instead and the pool query is unchanged.
+    /// `Court.city` is the region key — the dataset is six Triangle cities and
+    /// every court carries one. The lookup itself is
+    /// `DiscoveryRegions.nearestCity`, shared with the public-runs query, which
+    /// keys on the same thing.
     ///
     /// Returns `nil` rather than a fallback when there's nothing to name a
     /// region from. **A guessed region is worse than none**: it partitions the
@@ -380,13 +380,7 @@ final class SquadViewModel: ObservableObject {
         near anchor: CLLocationCoordinate2D,
         in courts: [Court]
     ) -> String? {
-        let nearest = courts.min { lhs, rhs in
-            Distance.between(anchor, lhs.coordinate) < Distance.between(anchor, rhs.coordinate)
-        }
-
-        guard let city = nearest?.city.trimmingCharacters(in: .whitespacesAndNewlines),
-              !city.isEmpty else { return nil }
-        return city
+        DiscoveryRegions.nearestCity(to: anchor, in: courts)
     }
 
     // MARK: - Writes

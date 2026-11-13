@@ -348,8 +348,14 @@ growth.
       Blaze removes the hard daily cap, costs very little at this scale, and
       also unlocks Cloud Functions, which the six features §0 lists are
       waiting on. **Set a budget alert the same day.**
-- [ ] Either way, re-reading up to 500 completed runs on every launch just to
-      compute a count and a streak is the most expensive listener in the app.
+- [x] ~~Either way, re-reading up to 500 completed runs on every launch just to
+      compute a count and a streak is the most expensive listener in the app.~~
+      **Fixed 2026-11-13**: history is read from the on-device cache and only
+      new completions are fetched (`CompletedSync`). The public listener is
+      also scoped to the cities inside the player's radius now, so its 100 is
+      spent on the player's area rather than the whole app's. **Neither lifts
+      the daily cap** — in one busy metro a cold launch still reads up to 100
+      public runs — so the Blaze decision above stands.
       Cap it to the weeks the streak actually needs, and keep the lifetime
       count as a stored counter.
 

@@ -125,6 +125,57 @@ test('no query turns up a private run the caller is not on', async () => {
   assert.deepEqual(discoverable.docs.map((d) => d.id), ['game-public']);
 });
 
+// The public listener (`GameService.attachPublicListener`): `region in [the
+// cities inside the player's radius]`, `isPublic == true`, `scheduledTime >`
+// the visibility cutoff, ordered, limited. The `isPublic == true` clause is
+// what lets the rules engine admit it; the city filter narrows the result and
+// proves nothing about visibility, which is why a private run in a listed
+// city must still stay out.
+function discoveryQuery(db, cities) {
+  return getDocs(
+    query(
+      collection(db, 'games'),
+      where('region', 'in', cities),
+      where('isPublic', '==', true),
+      where('scheduledTime', '>', secondsFromNow(-4 * 60 * 60)),
+      orderBy('scheduledTime'),
+      limit(100)
+    )
+  );
+}
+
+test('the public list is scoped to the cities asked for, and to public runs', async () => {
+  await seed(testEnv, {
+    'games/game-raleigh': gameDocument({ id: 'game-raleigh', region: 'Raleigh' }),
+    'games/game-cary-private': gameDocument({
+      id: 'game-cary-private',
+      region: 'Cary',
+      isPublic: false,
+    }),
+  });
+  const stranger = testEnv.authenticatedContext('stranger').firestore();
+
+  // One city: the seeded public run is in Durham, the private one too.
+  const durham = await assertSucceeds(discoveryQuery(stranger, ['Durham']));
+  assert.deepEqual(durham.docs.map((d) => d.id), ['game-public']);
+
+  // A radius that reaches the next city over finds its runs as well.
+  const both = await assertSucceeds(discoveryQuery(stranger, ['Durham', 'Raleigh']));
+  assert.deepEqual(both.docs.map((d) => d.id).sort(), ['game-public', 'game-raleigh']);
+
+  // A city with only a private run returns nothing, not the private run.
+  const cary = await assertSucceeds(discoveryQuery(stranger, ['Cary']));
+  assert.deepEqual(cary.docs.map((d) => d.id), []);
+
+  // Naming cities is not a way around the visibility clause.
+  await assertFails(
+    getDocs(query(collection(stranger, 'games'), where('region', 'in', ['Durham', 'Cary'])))
+  );
+
+  // Signed out, refused like every other read.
+  await assertFails(discoveryQuery(testEnv.unauthenticatedContext().firestore(), ['Durham']));
+});
+
 // The Home calendar's month read (`GameService.runs(in:)`): `playerIds
 // array-contains uid`, `scheduledTime >= monthStart`, `< nextMonthStart`,
 // ordered, limited. A *query* is held to a stricter standard than a document
@@ -200,6 +251,7 @@ test('a run is created by its host, alone, inside every bound', async () => {
     id: 'game-new',
     hostId: 'founder',
     courtId: 'court-9',
+    region: 'Durham',
     scheduledTime: secondsFromNow(60 * 60),
     isPublic: true,
     maxPlayers: 10,
@@ -240,6 +292,17 @@ test('a run is created by its host, alone, inside every bound', async () => {
   await assertFails(setDoc(doc(db, 'games', 'game-new'), { ...base, maxPlayers: 31 }));
   await assertFails(setDoc(doc(db, 'games', 'game-new'), { ...base, courtId: '' }));
 
+  // The court's city is what the public query filters on, so a run without
+  // one could never be discovered: missing, empty, mistyped and oversized are
+  // all refused.
+  const { region: _region, ...withoutRegion } = base;
+  await assertFails(setDoc(doc(db, 'games', 'game-new'), withoutRegion));
+  await assertFails(setDoc(doc(db, 'games', 'game-new'), { ...base, region: '' }));
+  await assertFails(setDoc(doc(db, 'games', 'game-new'), { ...base, region: 7 }));
+  await assertFails(
+    setDoc(doc(db, 'games', 'game-new'), { ...base, region: 'x'.repeat(101) })
+  );
+
   // `status` is derived, never chosen — one player is not a full run.
   await assertFails(setDoc(doc(db, 'games', 'game-new'), { ...base, status: 'full' }));
 
@@ -261,6 +324,7 @@ test('a create cannot backdate itself to look older than it is', async () => {
       id: 'game-new',
       hostId: 'founder',
       courtId: 'court-9',
+      region: 'Durham',
       scheduledTime: secondsFromNow(60 * 60),
       isPublic: true,
       maxPlayers: 10,
@@ -484,6 +548,7 @@ test('a roster write cannot edit the run itself', async () => {
 
   for (const smuggled of [
     { courtId: 'court-elsewhere' },
+    { region: 'Raleigh' },
     { scheduledTime: secondsFromNow(60 * 60 * 5) },
     { isPublic: false },
     { maxPlayers: 30 },

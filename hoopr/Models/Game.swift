@@ -335,6 +335,123 @@ nonisolated struct ParticipationStats: Equatable, Sendable {
     }
 }
 
+/// How `GameService` gets a player's completed runs without re-reading every
+/// one of them from the server on every launch.
+///
+/// **A completed run never changes again**, and once the device has read one
+/// it sits in Firestore's on-device cache. Until 2026-11-13 the listener
+/// ignored that: it asked the server for the whole history — up to 500
+/// documents, one billed read each — every cold launch, to produce a count, a
+/// streak and two badge tallies. Now the history is read from the cache, which
+/// is free, and the server is asked only for completions newer than the last
+/// one it confirmed (`Plan.delta`).
+///
+/// **Every doubtful case is a full read**, which is exactly the old behaviour
+/// and the old cost — so the worst this can do is save nothing. The rules that
+/// decide are here, pure, so `CompletedSyncTests` can pin them; the Firestore
+/// half is `GameService.attachCompletedListener`.
+nonisolated enum CompletedSync {
+    /// What the device knows it has, written only when **the server** has just
+    /// answered the completed-runs query — never off a cache-only snapshot.
+    ///
+    /// Kept in `CompletedHistoryStore` rather than derived from the cache's
+    /// newest run, and that is the point of it. The cache also learns about
+    /// completed runs from the *other* listeners (a run marked complete stays
+    /// on the roster query for the grace window). If the app died after one of
+    /// those delivered a newer run and before this query answered, "newest in
+    /// the cache" would sit past a run the device never received, and a delta
+    /// from there would skip it for good.
+    struct Checkpoint: Equatable, Sendable, Codable {
+        /// The newest `completedAt` the server has confirmed. The next delta
+        /// asks for anything after it.
+        let syncedThrough: Date
+        /// How many completed runs were known at that point. If the cache
+        /// later holds fewer, it has lost some and can't be trusted.
+        let count: Int
+        /// When the whole history was last read from the server.
+        let fullSyncAt: Date
+    }
+
+    enum Plan: Equatable, Sendable {
+        /// The whole history from the server — what every launch used to do.
+        case full
+        /// History from the cache, plus completions after this instant.
+        case delta(after: Date)
+    }
+
+    /// The cap on the history, the listener's own `limit(to:)`.
+    static let historyLimit = 500
+
+    /// How long a device goes on deltas before it re-reads everything.
+    ///
+    /// The cached history isn't live: a completed run deleted on the server —
+    /// its host deleting their account — stays in the cache and keeps
+    /// counting. A full read every thirty days is what clears it, at a
+    /// thirtieth of the old cost for a daily player.
+    static let fullSyncInterval: TimeInterval = 30 * 24 * 60 * 60
+
+    /// Whether this attach can get away with a delta.
+    ///
+    /// Three reasons it can't:
+    ///
+    /// - **No checkpoint** — a new install, a new account on this device, or
+    ///   a player with no completed runs yet.
+    /// - **The cache holds fewer runs than the checkpoint recorded.** It was
+    ///   cleared or evicted; a delta on top of it would publish a short
+    ///   history and Home would write the shrunken count to the profile.
+    /// - **The last full read is `fullSyncInterval` old.**
+    static func plan(checkpoint: Checkpoint?, cachedCount: Int, now: Date) -> Plan {
+        guard let checkpoint,
+              cachedCount >= checkpoint.count,
+              now.timeIntervalSince(checkpoint.fullSyncAt) < fullSyncInterval
+        else { return .full }
+
+        return .delta(after: checkpoint.syncedThrough)
+    }
+
+    /// The cached history and the server's delta as one list, newest first —
+    /// the order `GameService.completedGames` has always had, which
+    /// `ParticipationStats` relies on for `lastCompletedAt`.
+    ///
+    /// The delta is walked first so the server's copy of a run wins over the
+    /// cache's. A run with no `completedAt` yet (a completion still on its way
+    /// to the server) sorts last, where Firestore's own descending order puts
+    /// a null. Ties break on id so identical inputs can't reorder.
+    static func merge(history: [Game], delta: [Game]) -> [Game] {
+        var seen = Set<String>()
+        let unique = (delta + history).filter { seen.insert($0.id).inserted }
+
+        let sorted = unique.sorted { lhs, rhs in
+            let left = lhs.completedAt ?? .distantPast
+            let right = rhs.completedAt ?? .distantPast
+            return left == right ? lhs.id < rhs.id : left > right
+        }
+        return Array(sorted.prefix(historyLimit))
+    }
+
+    /// The checkpoint to keep after the server answered with `games` as the
+    /// whole known history, or `nil` to forget it.
+    ///
+    /// `nil` when there is nothing completed to anchor a delta to — the next
+    /// attach is then a full read of an empty history, which costs one read.
+    /// A delta keeps the previous full-read date; only a full read renews it.
+    static func checkpoint(
+        after games: [Game],
+        plan: Plan,
+        previous: Checkpoint?,
+        now: Date
+    ) -> Checkpoint? {
+        guard let newest = games.compactMap(\.completedAt).max() else { return nil }
+
+        let fullSyncAt: Date
+        switch plan {
+        case .full: fullSyncAt = now
+        case .delta: fullSyncAt = previous?.fullSyncAt ?? now
+        }
+        return Checkpoint(syncedThrough: newest, count: games.count, fullSyncAt: fullSyncAt)
+    }
+}
+
 // MARK: - Presentation helpers
 
 nonisolated extension Game {

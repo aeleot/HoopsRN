@@ -236,6 +236,7 @@ final class CreateGameViewModel: ObservableObject {
         do {
             let gameId = try await gameService.createGame(
                 courtId: court.id,
+                region: court.city,
                 scheduledTime: scheduledTime,
                 isPublic: isPublic,
                 maxPlayers: maxPlayers

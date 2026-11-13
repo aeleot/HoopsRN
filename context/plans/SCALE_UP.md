@@ -39,7 +39,17 @@ made when it was scoped:
 
 ## 1. The fix that has to ship with the first new city
 
-### What's true today
+> **Shipped 2026-11-13, in a different shape from the one drafted below.** The
+> public listener is scoped by `games.region`, but not to one "home region":
+> it asks for **every city with a court inside the player's own radius**
+> (`DiscoveryRegions`, `GameService.observe(regions:)`), which answers the
+> "which region is the user's" question below without a picker or a
+> `users.homeRegion` field, and keeps a run in the next city over on the board.
+> What's true now is in `database/DATABASE_SCHEMA.md` (*The public query
+> follows the player's radius*). The text below is kept for its reasoning; the
+> code samples describe the plan, not the code. §2 and the roadmap are unbuilt.
+
+### What was true when this was drafted
 
 `GameService.attachListeners()` runs two queries. The one that matters here:
 
@@ -363,8 +373,8 @@ convention `plans/LIVE_HEADCOUNT.md` already follows.
 
 | Entry | Change |
 |---|---|
-| `database/DATABASE_SCHEMA.md` | `games.region`, `users.homeRegion`, the `users/{uid}/private/…` subcollection, the invite `get`/`list` split. |
-| `DATA_MODEL.md` | `Game.region`; note the `users/private` split once S6.1 ships. |
+| `database/DATABASE_SCHEMA.md` | The `users/{uid}/private/…` subcollection. (`games.region` and the invite `get`/`list` split are in; `users.homeRegion` was never needed.) |
+| `DATA_MODEL.md` | Note the `users/private` split once S6.1 ships. (`region` is deliberately not on `Game`.) |
 | `COURT_DATASET.md` | The hosted-dataset layer alongside the bundled file, once S2.1 ships. |
 | `ARCHITECTURE.md` | No vendor-boundary change expected — everything here stays inside existing services, unlike `plans/LIVE_HEADCOUNT.md`'s `CheckInService` addition. |
 | `BUILD_AND_CONFIG.md` | The one-off backfill scripts (S1.3, S6.1) as documented manual operations. |

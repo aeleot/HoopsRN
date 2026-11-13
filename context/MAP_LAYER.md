@@ -251,6 +251,14 @@ clustering was removed that is the only lookup there is — one pin, one court,
 one number. (`heatColor(forCluster:)`, which summed counts across a group's
 members, is gone with it.)
 
+**Only runs in the cities the player's radius reaches** (2026-11-13). The
+public listener is scoped to those cities (`DiscoveryRegions`,
+`database/DATABASE_SCHEMA.md`), so a pin outside them reads quiet even when a
+public run is on there, and the Now segment lists nothing from it. Before that
+the listener returned the soonest 100 public runs anywhere, and a pin in any
+city could light up. Runs the player is personally on still count wherever
+they are — those arrive on the roster listener.
+
 **No new read, no rules change.** The two arrays this sums are exactly what
 `GameService`'s existing listeners already deliver — public runs, plus runs the
 signed-in user is personally on. A pin's colour can therefore never reveal a

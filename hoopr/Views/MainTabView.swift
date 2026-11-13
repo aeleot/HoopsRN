@@ -59,6 +59,12 @@ struct MainTabView: View {
     private let inviteRouter: InviteRouter
     private let recentCourtsStore: RecentCourtsStore
 
+    /// The cities the public-runs listener should ask about — the ones the
+    /// player's radius reaches (`DiscoveryRegions`). Built once and held in
+    /// `@State` so re-creating this view doesn't rebuild the pipeline and
+    /// restart its wait for the first device fix.
+    @State private var discoveryRegions: AnyPublisher<[String], Never>
+
     init(
         authService: AuthService,
         courtService: CourtService,
@@ -85,6 +91,15 @@ struct MainTabView: View {
         self.notificationService = notificationService
         self.inviteRouter = inviteRouter
         self.recentCourtsStore = recentCourtsStore
+        _discoveryRegions = State(initialValue: DiscoveryRegions.publisher(
+            courts: courtService.$courts,
+            fix: locationService.$coordinate,
+            authorization: locationService.$authorizationStatus,
+            // `nil` until the profile has loaded, which holds the pipeline
+            // back until the saved radius is known.
+            radiusMiles: userProfileService.$currentProfile.map { $0?.effectivePreferredRadius },
+            fallback: LocationService.defaultLocation
+        ))
 
         Self.configureTabBarAppearance()
     }
@@ -151,6 +166,13 @@ struct MainTabView: View {
             // from it would render an empty season rather than its own.
             .onReceive(squadService.$squads.map { $0.map(\.id) }.removeDuplicates()) { squadIds in
                 seasonGameService.observe(squadIds: squadIds)
+            }
+            // The public-runs listener, pointed at the cities inside the
+            // player's radius. Worked out here for the reason the squad ids
+            // above are: it takes the court dataset, the device fix and the
+            // profile, and `GameService` depends on none of them.
+            .onReceive(discoveryRegions) { cities in
+                gameService.observe(regions: cities)
             }
     }
 

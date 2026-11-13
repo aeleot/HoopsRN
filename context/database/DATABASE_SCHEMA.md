@@ -197,6 +197,7 @@ drag a Firebase type across the vendor boundary into `Models/`.
 | `id` | string | yes | no | Mirrors the document ID. Rules pin `id == gameId` at creation. |
 | `hostId` | string | yes | no | Organizer's uid. Always present in `playerIds` — enforced server-side, so a run can't outlive its host leaving it. |
 | `courtId` | string | yes | no | A `Court.id` from the bundled dataset. Courts aren't in Firestore, so there's nothing to validate against — same caveat as `homeCourtId`. A stale ID renders "Unknown court". |
+| `region` | string | yes | no | The court's `Court.city`, copied in at create time (2026-11-13). **It is what the public query filters on** — see *The public query follows the player's radius* below — so a run without one could never be discovered, and the create rule requires it: a non-empty string of at most 100 characters. Not checkable against the court, for the reason `courtId` isn't. Written and queried by `GameService`; deliberately **not** on the Swift `Game`, because nothing on screen reads it. The same key `squads.region` uses. |
 | `scheduledTime` | timestamp | yes | no | Client-supplied, bounded server-side to `(now, now + 30d)`. |
 | `isPublic` | bool | yes | no | `true` = discoverable. `false` = invite-only: never returned by a query to anyone off its rosters, and opened by its ID — which is what an invite link carries. See *Invites* below. |
 | `maxPlayers` | int | yes | no | 2–30, bounded by the rules. |
@@ -272,10 +273,14 @@ immutable, so there is no "edit a run" path to secure.
 - **List** (any query): any signed-in user, for a run that is `isPublic`
   **or** one they're already on. The client's queries are constrained to
   exactly those shapes, so each returns only documents the rule already
-  admits — the two listeners, and the one-shot month read below, which is the
-  `playerIds` shape again.
+  admits — the listeners, and the one-shot month read below, which is the
+  `playerIds` shape again. The public listener's `region in [...]` narrows its
+  result and proves nothing: it is the `isPublic == true` beside it that the
+  rule admits, and a query naming cities without it is refused
+  (`firestore-tests/games.test.mjs`).
 - **Create:** the host only, as the sole player, with both timestamps pinned to
-  `request.time` and the schedule inside its window.
+  `request.time`, the schedule inside its window, and a `region`. **A build
+  from before 2026-11-13 writes no `region` and can no longer create a run.**
 - **Update:** any signed-in user, restricted to
   `['playerIds', 'queuedPlayerIds', 'status', 'updatedAt']` under the membership
   diff above.
@@ -329,15 +334,16 @@ check if an invite stops opening.
 
 ### Indexes
 
-Two composite indexes, the first entries `firestore.indexes.json` has ever
-held. Each backs a query that is an equality-or-array-contains plus a range on
-`scheduledTime`:
+Composite indexes, the first entries `firestore.indexes.json` ever held. Each
+backs a query that is equalities-or-array-contains plus a range on one field:
 
 | Query | Index |
 |---|---|
 | `playerIds array-contains uid`, `scheduledTime > cutoff`, ordered (the live listener) | `(playerIds CONTAINS, scheduledTime ASC)` |
 | `playerIds array-contains uid`, `scheduledTime >= monthStart`, `< nextMonthStart`, ordered, `limit(200)` (the month read) | `(playerIds CONTAINS, scheduledTime ASC)` — **the same one** |
-| `isPublic == true`, `scheduledTime > cutoff`, ordered | `(isPublic ASC, scheduledTime ASC)` |
+| `region in [cities]`, `isPublic == true`, `scheduledTime > cutoff`, ordered, `limit(100)` (the public listener, since 2026-11-13) | `(region ASC, isPublic ASC, scheduledTime ASC)` |
+| `isPublic == true`, `scheduledTime > cutoff`, ordered | `(isPublic ASC, scheduledTime ASC)` — **no longer queried by the current build.** It served the public listener before it was scoped by city. Kept for one release so an older build's list doesn't fail with `failed-precondition`; delete it after. |
+| `playerIds array-contains uid`, `status == completed`, `completedAt` descending, optionally `completedAt > checkpoint` (the completed listener) | `(playerIds CONTAINS, status ASC, completedAt DESC)` — the bound is a range on the index's last field, so the delta form needed no new index |
 
 **The month read** is `GameService.runs(in:)`, behind Home's run calendar: a
 one-shot `getDocuments` (no listener, no `ListenerSupervisor`) for the runs the
@@ -351,12 +357,38 @@ and a cancelled run is deleted, so neither is a case the query handles.
 `firestore-tests/games.test.mjs` evaluates it: a member's month on a private
 run succeeds, a stranger's is denied, signed out is denied.
 
-**Radius is not in either query.** Courts live in the bundled dataset, not in
-Firestore, so there are no coordinates server-side to filter on — the distance
-filter is a client-side join in `LocalRunsViewModel`. Doing it server-side would
-mean geohashing every run on write.
+#### The public query follows the player's radius
 
-Deploy both alongside the rules:
+**Until 2026-11-13 the public query had no location in it.** Every client asked
+for the soonest 100 public runs anywhere and trimmed to its radius on the
+device. Each launch paid for other cities' runs, each roster change anywhere
+was delivered to every connected client, and one busy city could fill the 100
+and leave a quiet one's board empty.
+
+Firestore has no distance filter, and courts live in the bundled dataset, so
+there are no coordinates server-side to filter on. The radius reaches the
+server as **the set of cities it touches**: `DiscoveryRegions.cities` takes the
+court dataset, `LocationService`'s anchor and the profile's `preferredRadius`,
+and returns every `Court.city` with a court inside the radius. `MainTabView`
+hands that to `GameService.observe(regions:)`, and the listener asks for
+`region in` those cities. `LocalRunsViewModel` still trims to the exact radius,
+as it always has — so a run in the next city over that is inside the radius is
+found, which a query on the player's own city alone would lose.
+
+- **`in` takes at most 30 values.** Past that the nearest cities win. Six
+  cities exist today.
+- **No court in range** falls back to the nearest court's city.
+- **It is cities, not a circle, on purpose.** The geohash technique needs
+  several parallel range listeners per player and doesn't combine with "future
+  only, soonest first, limit 100" in one classic query. Every run is created at
+  most 30 days ahead, so a finer key can be introduced later by writing both
+  for a month — nothing needs backfilling.
+- **Runs created before this have no `region` and are not on the public list.**
+  They aged out within 30 days; there were no real ones (the user's call,
+  2026-11-13), so nothing was backfilled. Their players and their invite links
+  reach them as before — neither goes through this query.
+
+Deploy the indexes and the rules together:
 
 ```bash
 firebase deploy --only firestore:rules,firestore:indexes

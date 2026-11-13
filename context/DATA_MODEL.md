@@ -450,6 +450,28 @@ you as `hostId` — that both the badges and "Your game" read. **Nothing is
 stored**: a badge is as trustworthy as its number, no more (see `Game` on the
 self-reported counts). Not `HooprBadge`, the status capsule.
 
+## `ParticipationStats` and `CompletedSync`
+
+Both in `Models/Game.swift`, pure and `nonisolated` (2026-11-13).
+
+`ParticipationStats` is the three numbers denormalized onto the profile —
+`completedGameCount`, `participationStreak`, `lastCompletedAt` — built from the
+completed snapshot, with `isStored(on:)` to say whether a profile already holds
+them. It exists so the write can be skipped when it does
+(`HomeViewModel.statsNeedingWrite`). `lastCompletedAt` compares within a
+millisecond: Firestore keeps microseconds and a `Date` round-trips through a
+`Double`, so the stored instant is never bit-for-bit the computed one.
+
+`CompletedSync` is how `GameService` decides between reading the whole
+completed history from the server and reading only what's new. `Checkpoint`
+(newest `completedAt` the server confirmed, how many runs were known then, when
+the last full read was) is kept per account by `CompletedHistoryStore`.
+`plan(checkpoint:cachedCount:now:)` returns `.full` with no checkpoint, with a
+cache holding fewer runs than the checkpoint recorded, or with a full read 30
+days old — otherwise `.delta(after:)`. `merge(history:delta:)` dedupes by id
+(the server's copy wins), newest first, a run with no `completedAt` last, capped
+at 500. **Every doubtful case is a full read**, which is the old behaviour.
+
 ## `WeekProgress`
 
 Home's "This week" card (2026-11-11), pure and `nonisolated`. Built from

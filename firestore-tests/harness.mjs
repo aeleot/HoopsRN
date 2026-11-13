@@ -213,6 +213,7 @@ export function gameDocument(overrides = {}) {
     id,
     hostId,
     courtId: 'court-1',
+    region: 'Durham',
     scheduledTime: secondsFromNow(60 * 60),
     isPublic: true,
     maxPlayers,

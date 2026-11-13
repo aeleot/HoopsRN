@@ -18,9 +18,11 @@ final class GameService: ObservableObject {
     /// Runs the signed-in user is confirmed in, host included, soonest first.
     @Published private(set) var queuedGames: [Game] = []
 
-    /// Every discoverable upcoming run, soonest first. **Not** filtered by
-    /// distance: courts live in the bundled dataset, not in Firestore, so the
-    /// radius filter is a client-side join — see `LocalRunsViewModel`.
+    /// The discoverable upcoming runs in the cities `observe(regions:)` was
+    /// last given, soonest first. **Not** filtered by distance: courts live in
+    /// the bundled dataset, not in Firestore, so the exact radius is a
+    /// client-side join — see `LocalRunsViewModel`. The cities are what keeps
+    /// the query to the player's area in the first place.
     @Published private(set) var publicGames: [Game] = []
 
     /// Runs the signed-in user played or hosted that have wrapped up, most
@@ -28,6 +30,9 @@ final class GameService: ObservableObject {
     /// are windowed to the future, this one only ever looks back — and feeds
     /// `UserProfileService.refreshStats` rather than anything rendered
     /// directly from here.
+    ///
+    /// The whole history, but not all of it from the server: see
+    /// `attachCompletedListener` and `CompletedSync`.
     @Published private(set) var completedGames: [Game] = []
 
     @Published private(set) var errorMessage: String?
@@ -37,8 +42,8 @@ final class GameService: ObservableObject {
     /// an empty list is empty or broken.
     @Published private(set) var isRecovering = false
 
-    /// True once any of the three listeners has delivered a snapshot
-    /// successfully.
+    /// True once a listener has delivered a snapshot successfully **and the
+    /// public list has been heard from** — see `updateHasLoaded()`.
     ///
     /// Distinguishes "there are no runs today" from "Firestore hasn't answered
     /// yet", which `@Published`'s replay-on-subscribe otherwise makes
@@ -46,8 +51,8 @@ final class GameService: ObservableObject {
     /// opening segment on this rather than on `onAppear`, where the answer is
     /// always the empty one.
     ///
-    /// Set only on the success path in `handle(_:error:listener:describing:)`,
-    /// so a listener that failed never claims to have loaded.
+    /// A listener that failed never claims to have loaded on its own account:
+    /// it takes a successful snapshot from one of the three to set this.
     @Published private(set) var hasLoadedGames = false
 
     private enum Collection {
@@ -78,6 +83,10 @@ final class GameService: ObservableObject {
         static let createdAt = "createdAt"
         static let updatedAt = "updatedAt"
         static let completedAt = "completedAt"
+        /// The run's court's `Court.city`, copied in at create time. Written
+        /// and queried here; deliberately **not** on `Game`, because nothing
+        /// on screen reads it.
+        static let region = "region"
     }
 
     /// Caps on how much of each list is worth holding in memory. The first
@@ -95,6 +104,9 @@ final class GameService: ObservableObject {
         /// trimming a real one — and, unlike the other three, it is a
         /// `getDocuments` limit, not a listener's.
         static let month = 200
+        /// How many cities the public query may name — Firestore's own cap on
+        /// an `in` filter.
+        static let regions = DiscoveryRegions.maxCities
     }
 
     /// How far the query window may drift before returning to the foreground
@@ -125,6 +137,30 @@ final class GameService: ObservableObject {
     private var observedUID: String?
     private var cancellables = Set<AnyCancellable>()
 
+    /// The cities the public listener is scoped to — see `observe(regions:)`.
+    /// Kept across sign-out: they describe where the device is, not who is
+    /// signed in.
+    private var observedRegions: [String] = []
+
+    /// Whether `observe(regions:)` has been called at all. Until it has, an
+    /// empty `observedRegions` means "not worked out yet", not "nowhere".
+    private var hasReceivedRegions = false
+
+    /// A listener has delivered a snapshot this session.
+    private var hasAnySnapshot = false
+
+    /// The public list has been heard from this session: its listener
+    /// answered, or failed, or there are known to be no cities to ask about.
+    private var publicIsSettled = false
+
+    private let completedHistoryStore: CompletedHistoryStore
+
+    /// Bumped on every completed-listener attach and on sign-out. The attach
+    /// reads the cache first, which suspends; a read that finishes after a
+    /// newer attach, or after the account changed, sees a stale number and
+    /// stands down rather than installing a second listener.
+    private var completedAttachGeneration = 0
+
     /// When the cutoff the live listeners were built with was computed. `nil`
     /// while nothing is attached. Read only by `refreshWindowIfStale()`.
     private var windowAttachedAt: Date?
@@ -147,7 +183,12 @@ final class GameService: ObservableObject {
     /// "someone else's" without reaching back into `AuthService`.
     var currentUserId: String? { observedUID }
 
-    init(authService: AuthService) {
+    /// `completedHistoryStore` is optional rather than defaulted to a new
+    /// store, for the reason `HomeViewModel`'s `goalStore` is: a default
+    /// argument is evaluated outside the main actor.
+    init(authService: AuthService, completedHistoryStore: CompletedHistoryStore? = nil) {
+        self.completedHistoryStore = completedHistoryStore ?? CompletedHistoryStore()
+
         authService.$currentUser
             .receive(on: DispatchQueue.main)
             .sink { [weak self] user in
@@ -193,12 +234,12 @@ final class GameService: ObservableObject {
         attachListeners()
     }
 
-    /// Opens both listeners, replacing any already open.
+    /// Opens all three listeners, replacing any already open.
     ///
     /// Also the retry path, so a re-attach after one listener dies replaces
-    /// *both*. Supervising them separately would save one cheap re-attach and
-    /// cost a second set of backoff state; a healthy listener re-attaching just
-    /// re-delivers its snapshot from cache.
+    /// *all* of them. Supervising them separately would save one cheap
+    /// re-attach and cost a second set of backoff state; a healthy listener
+    /// re-attaching just re-delivers its snapshot from cache.
     private func attachListeners() {
         guard let uid = observedUID else { return }
 
@@ -239,8 +280,89 @@ final class GameService: ObservableObject {
                 }
             }
 
+        attachPublicListener()
+        attachCompletedListener(uid: uid)
+    }
+
+    // MARK: - The public listener
+
+    /// Points the public listener at the runs in `regions` — the cities with a
+    /// court inside the player's radius (`DiscoveryRegions`).
+    ///
+    /// **Until 2026-11-13 the query had no location in it at all**: every
+    /// client asked for the soonest 100 public runs anywhere and trimmed to
+    /// its radius on the device. Each launch paid for other cities' runs, each
+    /// roster change anywhere was delivered everywhere, and one busy city
+    /// could fill the 100 and leave a quiet one with an empty board.
+    ///
+    /// Passed in rather than derived, the way `SeasonGameService` is handed
+    /// its squad ids: working the cities out needs the court dataset, the
+    /// device fix and the profile's radius, and a service that reached for
+    /// those would depend on three others. `MainTabView` holds them all.
+    ///
+    /// Re-attaches **only** the public listener, and only when the set of
+    /// cities actually changed — a fix that moves the player within the same
+    /// cities costs nothing.
+    func observe(regions: [String]) {
+        let wanted = Array(Set(regions.filter { !$0.isEmpty }).sorted().prefix(Limit.regions))
+        let isFirstAnswer = !hasReceivedRegions
+        hasReceivedRegions = true
+        // The first answer attaches even when it is "no cities", so that the
+        // empty case gets settled rather than waited on forever.
+        guard wanted != observedRegions || isFirstAnswer else { return }
+
+        observedRegions = wanted
+        attachPublicListener()
+    }
+
+    /// Sets `hasLoadedGames` once it is true to say so.
+    ///
+    /// **It used to turn true on the first snapshot from any listener.** That
+    /// was near enough when all three attached together. The public listener
+    /// now waits for its cities — for the profile's radius, and up to
+    /// `DiscoveryRegions.fixWait` for a device fix — so the roster listener
+    /// can answer seconds ahead of it, and "loaded" at that point would put
+    /// "No runs within 5 miles tonight" on the board, and settle the map's
+    /// opening segment, before the public list had been asked for.
+    ///
+    /// So it also waits for the public list to be *heard from*. A failure
+    /// counts: a public query that errors must not hold the player's own runs
+    /// behind a loading state — the banner says what's wrong, as it did before.
+    private func updateHasLoaded() {
+        if hasAnySnapshot, publicIsSettled {
+            hasLoadedGames = true
+        }
+    }
+
+    /// Opens the public listener against `observedRegions`, replacing any
+    /// already open. Does nothing while signed out, or before
+    /// `attachListeners()` has stamped the window this shares with the queued
+    /// listener — whichever of the two happens second attaches it.
+    private func attachPublicListener() {
+        publicListener?.remove()
+        publicListener = nil
+
+        guard observedUID != nil, let attachedAt = windowAttachedAt else { return }
+
+        // No cities — the shell hasn't worked them out yet, or there are
+        // none — so there is nothing to ask for. An `in` filter over an empty
+        // list is an error, not an empty result.
+        guard !observedRegions.isEmpty else {
+            publicGames = []
+            if hasReceivedRegions {
+                publicIsSettled = true
+                updateHasLoaded()
+            }
+            return
+        }
+
+        // The queued listener's own cutoff, so the two can't disagree.
+        let cutoff = Timestamp(date: Game.visibilityCutoff(from: attachedAt))
+        let regions = observedRegions
+
         publicListener = database
             .collection(Collection.games)
+            .whereField(Field.region, in: regions)
             .whereField(Field.isPublic, isEqualTo: true)
             .whereField(Field.scheduledTime, isGreaterThan: cutoff)
             .order(by: Field.scheduledTime)
@@ -255,32 +377,131 @@ final class GameService: ObservableObject {
                     ) { service, games in
                         service.publicGames = games
                     }
-                }
-            }
-
-        // Unwindowed by time — only capped by `Limit.completed` — because
-        // `completedGameCount` is documented as a lifetime total, not a
-        // recent one. `participationStreak` only ever looks at the leading
-        // handful of weeks in this array anyway, so the cap doesn't cost it
-        // anything.
-        completedListener = database
-            .collection(Collection.games)
-            .whereField(Field.playerIds, arrayContains: uid)
-            .whereField(Field.status, isEqualTo: Game.Status.completed.rawValue)
-            .order(by: Field.completedAt, descending: true)
-            .limit(to: Limit.completed)
-            .addSnapshotListener { [weak self] snapshot, error in
-                Task { @MainActor in
-                    self?.handle(
-                        snapshot,
-                        error: error,
-                        listener: ListenerKey.completed,
-                        describing: "your completed runs"
-                    ) { service, games in
-                        service.completedGames = games
+                    if let snapshot, !snapshot.metadata.isFromCache {
+                        logger.debug(
+                            "public: \(snapshot.documents.count, privacy: .public) docs from the server, cities \(regions.joined(separator: ", "), privacy: .public)"
+                        )
                     }
                 }
             }
+    }
+
+    // MARK: - The completed listener
+
+    /// The completed-runs query, without its `completedAt` bound.
+    ///
+    /// Unwindowed by time — only capped by `Limit.completed` — because
+    /// `completedGameCount` is documented as a lifetime total, not a recent
+    /// one.
+    private func completedQuery(uid: String, after checkpoint: Date? = nil) -> Query {
+        var query: Query = database
+            .collection(Collection.games)
+            .whereField(Field.playerIds, arrayContains: uid)
+            .whereField(Field.status, isEqualTo: Game.Status.completed.rawValue)
+
+        if let checkpoint {
+            query = query.whereField(Field.completedAt, isGreaterThan: Timestamp(date: checkpoint))
+        }
+
+        return query
+            .order(by: Field.completedAt, descending: true)
+            .limit(to: Limit.completed)
+    }
+
+    /// Opens the completed listener — over the whole history, or over only
+    /// what's new since the server last confirmed it (`CompletedSync`).
+    ///
+    /// Reads the history out of the on-device cache first, which is free and
+    /// is why this can't be synchronous like the other two attaches. What the
+    /// cache holds, checked against the stored checkpoint, decides the plan:
+    ///
+    /// - **`.full`** — the listener this always was. Publishes its snapshot.
+    /// - **`.delta`** — the same query with `completedAt >` the checkpoint.
+    ///   Publishes the cached history merged with whatever the listener
+    ///   returns, which for a launch with nothing new is no documents and one
+    ///   billed read, not one per run ever played.
+    ///
+    /// **`includeMetadataChanges`, unlike the other two listeners.** The
+    /// checkpoint may only move when the *server* has answered, and a listener
+    /// without it is not called again when a cache-first snapshot turns out to
+    /// have been complete — the documents didn't change, only where they came
+    /// from. Without it a device whose cache was already right would never
+    /// record a checkpoint and would do a full read on every launch.
+    private func attachCompletedListener(uid: String) {
+        completedListener?.remove()
+        completedListener = nil
+        completedAttachGeneration += 1
+        let generation = completedAttachGeneration
+
+        Task { [weak self] in
+            guard let self else { return }
+
+            // A cache that can't be read is an empty one: with a checkpoint
+            // on record that reads as "the cache lost runs", which is `.full`.
+            let cached = Self.decoded(
+                try? await self.completedQuery(uid: uid).getDocuments(source: .cache)
+            )
+
+            guard generation == self.completedAttachGeneration, self.observedUID == uid else {
+                return
+            }
+
+            let previous = self.completedHistoryStore.checkpoint(for: uid)
+            let plan = CompletedSync.plan(
+                checkpoint: previous,
+                cachedCount: cached.count,
+                now: Date()
+            )
+
+            let history: [Game]
+            let query: Query
+            switch plan {
+            case .full:
+                history = []
+                query = self.completedQuery(uid: uid)
+            case .delta(let after):
+                history = cached
+                query = self.completedQuery(uid: uid, after: after)
+            }
+
+            self.completedListener = query
+                .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+                    Task { @MainActor in
+                        guard let self, generation == self.completedAttachGeneration else { return }
+
+                        self.handle(
+                            snapshot,
+                            error: error,
+                            listener: ListenerKey.completed,
+                            describing: "your completed runs"
+                        ) { service, games in
+                            service.completedGames = CompletedSync.merge(history: history, delta: games)
+                        }
+
+                        // Only the server's answer moves the checkpoint — see
+                        // `CompletedSync.Checkpoint`.
+                        guard error == nil, let snapshot, !snapshot.metadata.isFromCache else { return }
+
+                        self.completedHistoryStore.save(
+                            CompletedSync.checkpoint(
+                                after: self.completedGames,
+                                plan: plan,
+                                previous: previous,
+                                now: Date()
+                            ),
+                            for: uid
+                        )
+                        switch plan {
+                        case .full:
+                            logger.debug("completed: full, \(snapshot.documents.count, privacy: .public) docs from the server")
+                        case .delta:
+                            logger.debug(
+                                "completed: delta, \(snapshot.documents.count, privacy: .public) docs from the server, history \(history.count, privacy: .public) from cache"
+                            )
+                        }
+                    }
+                }
+        }
     }
 
     /// Re-attaches the listeners when their query window has aged out, so a
@@ -320,6 +541,8 @@ final class GameService: ObservableObject {
         publicListener = nil
         completedListener?.remove()
         completedListener = nil
+        // Strands any completed attach still waiting on its cache read.
+        completedAttachGeneration += 1
         observedUID = nil
         queuedGames = []
         publicGames = []
@@ -327,6 +550,8 @@ final class GameService: ObservableObject {
         // Signing out discards the snapshots, so the next session has to wait
         // for its own before deciding anything.
         hasLoadedGames = false
+        hasAnySnapshot = false
+        publicIsSettled = false
         clearError()
     }
 
@@ -348,6 +573,10 @@ final class GameService: ObservableObject {
             supervisor.recordFailure(for: listener)
             isRecovering = true
             report(Self.mapped(error), whileDoing: "loading \(subject)", context: .load)
+            if listener == ListenerKey.published {
+                publicIsSettled = true
+                updateHasLoaded()
+            }
             return
         }
 
@@ -359,7 +588,11 @@ final class GameService: ObservableObject {
         assign(self, Self.decoded(snapshot))
         // After `assign`, and only on this path: a listener that errored
         // returned above, so an outage can never look like a loaded empty list.
-        hasLoadedGames = true
+        hasAnySnapshot = true
+        if listener == ListenerKey.published {
+            publicIsSettled = true
+        }
+        updateHasLoaded()
 
         // Only once *both* listeners are healthy. Clearing on this snapshot
         // alone would wipe the banner explaining why the other list is empty.
@@ -505,6 +738,7 @@ final class GameService: ObservableObject {
     @discardableResult
     func createGame(
         courtId: String,
+        region: String,
         scheduledTime: Date,
         isPublic: Bool,
         maxPlayers: Int
@@ -521,6 +755,12 @@ final class GameService: ObservableObject {
             throw invalid
         }
 
+        // The court's city, which is what puts the run in front of players
+        // near it: the public query filters on this, so a run stored without
+        // one would be invisible to everybody. The rule refuses it too.
+        let region = region.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !region.isEmpty else { throw GameError.invalidCourt }
+
         let roster = maxPlayers
         let reference = database.collection(Collection.games).document()
 
@@ -528,6 +768,7 @@ final class GameService: ObservableObject {
             Field.id: reference.documentID,
             Field.hostId: uid,
             Field.courtId: courtId,
+            Field.region: region,
             Field.scheduledTime: Timestamp(date: scheduledTime),
             Field.isPublic: isPublic,
             Field.maxPlayers: roster,

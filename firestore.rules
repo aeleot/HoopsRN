@@ -178,18 +178,26 @@ service cloud.firestore {
       // server timestamp is *enforced* rather than merely requested — a
       // hand-crafted request can't backdate a run.
       allow create: if isSignedIn()
-        && incoming().keys().hasOnly(['id', 'hostId', 'courtId', 'scheduledTime',
-                                      'isPublic', 'maxPlayers', 'status',
-                                      'playerIds', 'queuedPlayerIds',
+        && incoming().keys().hasOnly(['id', 'hostId', 'courtId', 'region',
+                                      'scheduledTime', 'isPublic', 'maxPlayers',
+                                      'status', 'playerIds', 'queuedPlayerIds',
                                       'createdAt', 'updatedAt'])
-        && incoming().keys().hasAll(['id', 'hostId', 'courtId', 'scheduledTime',
-                                     'isPublic', 'maxPlayers', 'status',
-                                     'playerIds', 'queuedPlayerIds',
+        && incoming().keys().hasAll(['id', 'hostId', 'courtId', 'region',
+                                     'scheduledTime', 'isPublic', 'maxPlayers',
+                                     'status', 'playerIds', 'queuedPlayerIds',
                                      'createdAt', 'updatedAt'])
         && incoming().id == gameId
         && incoming().hostId == request.auth.uid
         && incoming().courtId is string
         && incoming().courtId.size() > 0
+        // The court's city. Required, because the public query filters on it:
+        // a run stored without one is a run nobody can discover. It can't be
+        // checked against the court — courts aren't in Firestore — and doesn't
+        // need to be: a wrong city only files the run where the client's own
+        // radius filter then drops it.
+        && incoming().region is string
+        && incoming().region.size() > 0
+        && incoming().region.size() <= 100
         && incoming().isPublic is bool
         && incoming().maxPlayers is int
         && incoming().maxPlayers >= 2
