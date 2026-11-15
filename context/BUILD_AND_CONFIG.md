@@ -1,7 +1,8 @@
 # hoopsRN — Build and Config
 
 **Scope:** `hoopr.xcodeproj/`, `hooprTests/`, `hooprUITests/`,
-`hoopr/Assets.xcassets/`, `hoopr/GoogleService-Info.plist`, `hoopr/Info.plist`, `.gitignore`,
+`hoopr/Assets.xcassets/`, `hoopr/GoogleService-Info.plist`, `hoopr/Info.plist`,
+`hoopr/hoopr.entitlements`, `.gitignore`,
 `tools/check_context_drift.py`, `package.json`, `package-lock.json`
 **Verified:** 2026-09-24 @ f30e4b2
 
@@ -28,6 +29,7 @@ or assuming something is tested.
 | Device family | `1` — iPhone |
 | Info.plist | **generated** (`GENERATE_INFOPLIST_FILE = YES`), merged with a partial `hoopr/Info.plist` (`INFOPLIST_FILE`) that holds only `CFBundleURLTypes` |
 | URL scheme | `hoopsrn` — invite links, `hoopsrn://game/{id}` |
+| Entitlements | `hoopr/hoopr.entitlements` (`CODE_SIGN_ENTITLEMENTS`, app target only; Xcode keeps an `.entitlements` file in the synchronized folder out of the bundle without a membership exception — it removed the one added for it): `com.apple.developer.weatherkit`, for the court card's forecast. **Not enough on its own** — see `gaps/CONFIGURATION.md`. |
 
 The Info.plist is generated, so most plist keys are build settings. The location
 permission string is `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription` =

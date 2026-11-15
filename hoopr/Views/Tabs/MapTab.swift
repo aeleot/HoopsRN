@@ -16,6 +16,10 @@ private nonisolated struct SheetMetrics: Equatable {
 
 struct MapTab: View {
     @StateObject private var viewModel: MapViewModel
+    /// The selected court's forecast — the header's current conditions and the
+    /// hourly strip under the runs. Loaded by a `.task(id:)` keyed on the
+    /// selection, so tapping between courts cancels the stale request.
+    @StateObject private var weather: CourtWeatherViewModel
     @State private var recenterTrigger: RecenterTrigger?
     @State private var sheetState: SheetState = .rest(.medium)
 
@@ -113,6 +117,7 @@ struct MapTab: View {
         recentCourtsStore: RecentCourtsStore,
         friendService: FriendService,
         squadService: SquadService,
+        weatherService: CourtWeatherService,
         courtToSelect: Binding<Court?>,
         onOpenInbox: @escaping () -> Void
     ) {
@@ -121,6 +126,7 @@ struct MapTab: View {
         self.squadService = squadService
         self.onOpenInbox = onOpenInbox
         _courtToSelect = courtToSelect
+        _weather = StateObject(wrappedValue: CourtWeatherViewModel(service: weatherService))
         _viewModel = StateObject(wrappedValue: MapViewModel(
             courtService: courtService,
             locationService: locationService,
@@ -245,6 +251,11 @@ struct MapTab: View {
             guard let court else { return }
             courtToSelect = nil
             select(court, recenter: true)
+        }
+        // The selected court's weather. Keyed on the court's id, so a new
+        // selection cancels the old request and a dismissal clears the card.
+        .task(id: sheetState.selectedCourt?.id) {
+            await weather.load(for: sheetState.selectedCourt)
         }
         // The device's first fix, applied once and never over a selection — a
         // map that yanks itself out from under a court you just tapped is
@@ -926,6 +937,19 @@ struct MapTab: View {
                             runRow(game)
                                 .modifier(CardLeadEdge(isLead: game.id == games.first?.id, height: $cardLeadHeight))
                         }
+
+                        // After the runs, never part of the lead: the card's
+                        // `.medium` height is fitted to the header and the
+                        // first run, and weather doesn't get to push a run
+                        // below the fold. The strip marks the hours of
+                        // today's runs at this court.
+                        if weather.courtID == court.id, let forecast = weather.forecast {
+                            CourtWeatherSection(
+                                forecast: forecast,
+                                hours: weather.hours(runTimes: games.map(\.scheduledTime))
+                            )
+                            .transition(.opacity)
+                        }
                     }
                     .coordinateSpace(.named(CardLeadEdge.space))
 
@@ -961,6 +985,9 @@ struct MapTab: View {
                 }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The forecast lands after the card is on screen; fade it in rather
+        // than popping the header chip and the strip into place.
+        .animation(.easeOut(duration: 0.2), value: weather.forecast)
     }
 
     /// The court's name, where it is, and the two controls that belong to it.
@@ -1020,6 +1047,11 @@ struct MapTab: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(viewModel.distanceText(for: court)) away")
+
+            if weather.courtID == court.id, let forecast = weather.forecast {
+                CourtWeatherChip(conditions: forecast.current)
+                    .foregroundStyle(Color.hooprSecondaryText)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1434,6 +1466,7 @@ private struct CardLeadEdge: ViewModifier {
         recentCourtsStore: RecentCourtsStore(),
         friendService: FriendService(authService: authService),
         squadService: SquadService(authService: authService),
+        weatherService: CourtWeatherService(),
         courtToSelect: $courtToSelect,
         onOpenInbox: {}
     )

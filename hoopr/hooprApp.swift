@@ -25,6 +25,10 @@ struct hooprApp: App {
     @StateObject private var courtService = CourtService()
     @StateObject private var locationService = LocationService()
     @StateObject private var recentCourtsStore = RecentCourtsStore()
+    /// Not observed — it holds a forecast cache, nothing a view redraws on —
+    /// but held in `@State` so the cache outlives any re-creation of the app
+    /// struct.
+    @State private var courtWeatherService = CourtWeatherService()
     /// Depend on `authService`, so all three are built in `init()` — a property
     /// initializer can't reference another property.
     @StateObject private var userProfileService: UserProfileService
@@ -87,7 +91,8 @@ struct hooprApp: App {
                 seasonGameService: seasonGameService,
                 notificationService: notificationService,
                 inviteRouter: inviteRouter,
-                recentCourtsStore: recentCourtsStore
+                recentCourtsStore: recentCourtsStore,
+                weatherService: courtWeatherService
             )
             .windowAppearance(appearance)
             // `hoopsrn://game/{id}` — the scheme registered in `Info.plist`.

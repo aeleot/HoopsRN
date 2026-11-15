@@ -486,6 +486,19 @@ draws the bar (never longer than the goal); `caption`, `headlineUnit`,
 `streakText` and `spokenStrip` are its words. The goal itself is device-only
 (`WeeklyGoalStore`, `UserDefaults`), not a model field.
 
+## `CourtForecast` and `ForecastHour`
+
+A court's weather, as the map's court card shows it (2026-11-15). Plain
+values — current `Conditions`, today's optional `high`/`low`, an ascending
+`hourly` list and the Apple Weather `Attribution` — built by
+`CourtWeatherService`, the only file that sees WeatherKit. Never stored.
+`conditions(at:)` finds the hour containing a date; `strip(from:minimumCount:runTimes:)`
+returns the card's `ForecastHour` cells (`isNow` on the first, `hasRun` on a
+run's hour), stretching past the minimum to reach the last run the forecast
+covers and ignoring runs already past or beyond it. Formatting is static and
+locale-injectable: `temperatureText` (whole degrees in the locale's weather
+unit), `precipitationText` (`nil` under 10%), `rangeText`.
+
 ## `Distance`
 
 Miles conversion and the `"1.2 mi"` / `"12 mi"` format rule, in one place. The

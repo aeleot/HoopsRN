@@ -4,7 +4,7 @@
 `hoopr/Views/Tabs/CourtRow.swift`, `hoopr/Views/Tabs/CourtGameRow.swift`,
 `hoopr/Views/Tabs/SheetGeometry.swift`,
 `hoopr/Views/Components/CourtBadges.swift`, `hoopr/Support/CourtHeat.swift`,
-`hoopr/Support/CourtSearch.swift`
+`hoopr/Support/CourtSearch.swift`, `hoopr/Views/Tabs/CourtWeather.swift`
 **Verified:** 2026-09-24 @ f30e4b2
 
 The map tab and its bottom sheet — the densest interaction code in the app, and
@@ -703,6 +703,43 @@ may be closed during school hours") and the court card adds a plain sentence
 under its chips (`Court.Access.caveat`) — 32 of the 214 courts were drawing no
 chip at all before, and read as ordinary public courts. `CourtBadgesTests` pins
 all of this.
+
+### Weather (2026-11-15)
+
+The card shows the court's weather in two places, from WeatherKit through
+`CourtWeatherService` → `CourtWeatherViewModel` (built in `MapTab`, loaded by a
+`.task(id:)` keyed on the selected court's id, so tapping between courts
+cancels the stale request):
+
+- **`CourtWeatherChip`** — the condition glyph and temperature, a third item in
+  the header's `city · distance` `FlowLayout`. It is in the lead, so if it
+  wraps the line the measured `cardLeadHeight` grows with it; it never pushes
+  the first run below the fold.
+- **`CourtWeatherSection`** — the last `DividedRows` row, after the runs and
+  **never the lead**: today's high/low, a horizontal hourly strip, and the
+  Apple Weather mark plus a "Legal" link, which WeatherKit's terms require
+  wherever its data is shown. The strip starts at the current hour, shows at
+  least 12, and **stretches to reach the last of today's runs at the court**
+  (`CourtForecast.strip`); a run's hour is outlined in the brand accent with a
+  basketball glyph, so "what's it doing at tip-off" is one glance.
+
+**Glyphs are multicolor only in dark mode** (`WeatherGlyph`). WeatherKit's
+symbols assume Apple Weather's dark ground: in `.multicolor` clouds and moons
+are white, and on the light sheet `cloud.fill` vanished outright. Light mode
+draws them `.hierarchical` in secondary text instead. Each hour's glyph sits in
+one `@ScaledMetric` box, because the symbols differ in height and a fixed
+minimum let the temperatures drift out of line at `.accessibility3`.
+
+Both are gated on `weather.courtID == court.id`, so a forecast never shows
+under the wrong court for a frame. **A failure shows nothing** — no error row.
+Until WeatherKit is provisioned for the app (`gaps/CONFIGURATION.md`), that is
+what every court shows, and the only trace is a `[CourtWeatherService]` line in
+the debug console. A cached forecast is drawn in the same frame the card opens
+(`cachedForecast(for:)`), with no loading state. Temperatures follow the
+locale's weather unit (`usage: .weather`). The forecast covers about the next
+24 hours; runs further out than that aren't marked, which is fine while the card
+only lists today's. `CourtWeatherTests` covers the strip, the formatting, the
+cache and the stale-response guard.
 
 ### The data's licence notice
 

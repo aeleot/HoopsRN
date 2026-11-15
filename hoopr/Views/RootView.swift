@@ -17,6 +17,7 @@ struct RootView: View {
     private let notificationService: NotificationService
     private let inviteRouter: InviteRouter
     private let recentCourtsStore: RecentCourtsStore
+    private let weatherService: CourtWeatherService
 
     init(
         authService: AuthService,
@@ -30,7 +31,8 @@ struct RootView: View {
         seasonGameService: SeasonGameService,
         notificationService: NotificationService,
         inviteRouter: InviteRouter,
-        recentCourtsStore: RecentCourtsStore
+        recentCourtsStore: RecentCourtsStore,
+        weatherService: CourtWeatherService
     ) {
         self.authService = authService
         self.courtService = courtService
@@ -44,6 +46,7 @@ struct RootView: View {
         self.notificationService = notificationService
         self.inviteRouter = inviteRouter
         self.recentCourtsStore = recentCourtsStore
+        self.weatherService = weatherService
         _viewModel = StateObject(wrappedValue: RootViewModel(authService: authService))
     }
 
@@ -68,7 +71,8 @@ struct RootView: View {
                     seasonGameService: seasonGameService,
                     notificationService: notificationService,
                     inviteRouter: inviteRouter,
-                    recentCourtsStore: recentCourtsStore
+                    recentCourtsStore: recentCourtsStore,
+                    weatherService: weatherService
                 )
                 .transition(.opacity)
             }
@@ -106,6 +110,7 @@ private struct LaunchScreen: View {
         seasonGameService: SeasonGameService(authService: authService),
         notificationService: NotificationService(),
         inviteRouter: InviteRouter(),
-        recentCourtsStore: RecentCourtsStore()
+        recentCourtsStore: RecentCourtsStore(),
+        weatherService: CourtWeatherService()
     )
 }

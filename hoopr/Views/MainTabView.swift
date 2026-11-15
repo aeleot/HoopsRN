@@ -58,6 +58,7 @@ struct MainTabView: View {
     private let notificationService: NotificationService
     private let inviteRouter: InviteRouter
     private let recentCourtsStore: RecentCourtsStore
+    private let weatherService: CourtWeatherService
 
     /// The cities the public-runs listener should ask about — the ones the
     /// player's radius reaches (`DiscoveryRegions`). Built once and held in
@@ -77,7 +78,8 @@ struct MainTabView: View {
         seasonGameService: SeasonGameService,
         notificationService: NotificationService,
         inviteRouter: InviteRouter,
-        recentCourtsStore: RecentCourtsStore
+        recentCourtsStore: RecentCourtsStore,
+        weatherService: CourtWeatherService
     ) {
         self.authService = authService
         self.courtService = courtService
@@ -91,6 +93,7 @@ struct MainTabView: View {
         self.notificationService = notificationService
         self.inviteRouter = inviteRouter
         self.recentCourtsStore = recentCourtsStore
+        self.weatherService = weatherService
         _discoveryRegions = State(initialValue: DiscoveryRegions.publisher(
             courts: courtService.$courts,
             fix: locationService.$coordinate,
@@ -233,6 +236,7 @@ struct MainTabView: View {
                     recentCourtsStore: recentCourtsStore,
                     friendService: friendService,
                     squadService: squadService,
+                    weatherService: weatherService,
                     courtToSelect: $courtToShowOnMap,
                     onOpenInbox: openInbox
                 )
@@ -484,6 +488,7 @@ private enum ModalStack {
         seasonGameService: SeasonGameService(authService: authService),
         notificationService: NotificationService(),
         inviteRouter: InviteRouter(),
-        recentCourtsStore: RecentCourtsStore()
+        recentCourtsStore: RecentCourtsStore(),
+        weatherService: CourtWeatherService()
     )
 }

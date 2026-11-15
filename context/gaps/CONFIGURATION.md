@@ -42,6 +42,22 @@ that is no longer a gap. `XROS_DEPLOYMENT_TARGET` is set and inert;
 
 ---
 
+## WeatherKit isn't provisioned yet
+
+The court card's forecast (2026-11-15, `MAP_LAYER.md`) has the
+`com.apple.developer.weatherkit` entitlement, but **the target has no
+`DEVELOPMENT_TEAM`** — builds are signed ad hoc ("Sign to Run Locally"), which
+is enough for Firebase and not for WeatherKit. WeatherKit authenticates the app
+with Apple's servers by team and bundle ID, so until it is provisioned every
+request fails and the card simply shows no weather. Closing it needs an Apple
+Developer Program membership and three steps: pick the team under Signing &
+Capabilities; in the developer portal, enable WeatherKit for
+`Big-Boss-LLC.hoopr` under **both** Capabilities and App Services (the second
+is easy to miss); then allow up to ~30 minutes for it to take effect. The
+failing case logs `[CourtWeatherService] forecast failed …` in debug builds.
+
+---
+
 ## See also
 
 - `../BUILD_AND_CONFIG.md` — the identity values behind all of the above.

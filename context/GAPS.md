@@ -27,7 +27,7 @@ something ships.
 | [`gaps/TESTING.md`](gaps/TESTING.md) | What the two suites cover — all seven collections have rules coverage as of 2026-09-20 — what they still don't, and the recovery path never exercised for real. |
 | [`gaps/ACCESSIBILITY.md`](gaps/ACCESSIBILITY.md) | The form guide's colour-only order, the pairings the suite doesn't assert, and the VoiceOver / Reduce Motion / `.accessibility3` pass the rebuilt UI has never had on a device. |
 | [`gaps/ASSETS_AND_DATA.md`](gaps/ASSETS_AND_DATA.md) | The unset accent colour, where the ODbL notice is (and isn't), two scripts that can't be re-run cleanly, six-city coverage. |
-| [`gaps/CONFIGURATION.md`](gaps/CONFIGURATION.md) | The half-finished hoopr→hoopsRN rename, and the iOS 18 fallback path nothing has run. |
+| [`gaps/CONFIGURATION.md`](gaps/CONFIGURATION.md) | The half-finished hoopr→hoopsRN rename, the iOS 18 fallback path nothing has run, and WeatherKit waiting on a development team. |
 
 **A feature earns its own file** once its gaps would crowd this list out of
 readability. Until then it belongs in the closest existing one — not here.
