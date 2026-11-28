@@ -242,18 +242,9 @@ for the badge, so a run reads the same on both screens.
 
 Below the band, in order (the Home redesign, 2026-11-11 — built from the
 "Proposed Home screen" canvas; it replaced "Your stats" and the friend-request
-row):
+row). **Tonight nearby comes first** (2026-11-13, at the user's request): what's
+on now outranks the goal and the badges, which are about your history.
 
-- **This week** — `ThisWeekCard` (`Views/Tabs/`), shown once the games
-  listener has answered. See "This week and Your game" below.
-- **Your game** — `YourGameGrid`, four numbers at once. Hidden with no
-  completed run and no squad.
-- **No friend-request row.** It was removed with the redesign; the inbox
-  button's red count (unchanged, on every tab) is what says a request is
-  waiting.
-- **Next badge** — `NextBadgeCard`, shown once the games listener has
-  answered: the badge you're closest to, and the ones you have. "All badges ›"
-  opens `BadgesSheet`. See "Badges" below.
 - **Tonight nearby** — the three courts with the most games today, each dotted
   with `CourtHeat.color(forGameCount:)` so a court's colour means the same thing
   here as on the map. Tapping one opens the map with that court selected.
@@ -267,6 +258,18 @@ row):
   switch to the preview, "Nothing on nearby yet", beside a band saying you're
   playing tonight. The live account on 2026-10-09 was exactly that case, so it
   still shows its one row.
+- **This week** — `ThisWeekCard` (`Views/Tabs/`), shown once the games
+  listener has answered; until then a `HomeCardSkeleton` at its shape, which
+  cross-fades into it (the band's "loading is not emptiness", kept for the
+  cards). See "This week and Your game" below.
+- **Your game** — `YourGameGrid`, four numbers at once. Hidden with no
+  completed run and no squad.
+- **No friend-request row.** It was removed with the redesign; the inbox
+  button's red count (unchanged, on every tab) is what says a request is
+  waiting.
+- **Next badge** — `NextBadgeCard`, shown once the games listener has
+  answered: the badge you're closest to, and the ones you have. "All badges ›"
+  opens `BadgesSheet`. See "Badges" below.
 
 **The empty "Tonight nearby" is a live map, not a sentence** (2026-10-05).
 `TonightNearbyPreview` (`Views/Tabs/`) replaced "Nothing scheduled anywhere
@@ -329,7 +332,9 @@ decisions):
   segment per run of the goal — done filled, booked ringed and striped, the
   rest an empty `hooprFill` track, never growing past the goal; "1 done · 1
   booked" (or "nothing booked") opposite the flame and "4-week streak" (absent
-  at 0); and a Monday-to-Sunday strip — a done day filled `hooprOrange` with
+  at 0; the streak drops under the counts where both don't fit on a line —
+  `ViewThatFits` — since at `.accessibility3` the counts were breaking a word
+  a line beside it); and a Monday-to-Sunday strip — a done day filled `hooprOrange` with
   `hooprOnBrand` digits, a booked day ringed in `hooprBrandAccent`, today bold
   and underlined. **The strip is one button that opens the month popup**
   (the tile that used to open it is gone); VoiceOver hears only the days with
@@ -374,15 +379,24 @@ decisions):
   the one with fewest to go, then catalog order (`BadgeProgress.next`). A new
   account's is "First run, 1 more run to go" — the card is the nudge. With
   every badge earned the header reads "Badges" and the body says so.
-- **The card:** "Next badge" opposite "All badges ›"; the badge's symbol in
-  the accent, its name and "6 more courts to go" over a `hooprFill` track
-  filled to the fraction; then the earned badges as check-and-name capsules
-  in a `FlowLayout` (none when none is earned). The sheet (`BadgesSheet`,
+- **The card:** "Next badge" opposite "All badges ›"; the badge as a
+  `BadgeMedallion` (its symbol in the accent on a `hooprBrandWash` disc — the
+  one picture of a badge, shared with the sheet, where an unearned one is a
+  secondary glyph on `hooprFill`), its name and "6 more courts to go" over a
+  `BadgeTrack` filled to the fraction (empty at zero, never a sliver); then the
+  earned badges as check-and-name capsules in a `FlowLayout` (none when none
+  is earned). The sheet (`BadgesSheet`,
   `sheet(item:)` from `HomeTab`) lists the whole catalog under "4 of 13
   earned": an earned row lit with a check, an unearned one with "4 of 10
   courts" and a track. Read-only; Done closes it.
-- **Nothing celebrates a new badge yet** — no confetti, no "seen" store. A
-  badge appears in the chips the rebuild after its number crosses the line.
+- **Motion and touch** (the launch polish, 2026-11-11): the week bar's
+  filled segments grow in from the leading edge a beat apart, and the badge
+  track fills to where you are, once, on appear — still frames under Reduce
+  Motion (`Motion.animation(.move, …)`). Changing the goal ticks
+  (`.sensoryFeedback(.selection)`); a badge crossing the line while Home is
+  up taps `.success`, never on the first draw. Nothing else celebrates a new
+  badge — no confetti, no "seen" store; it appears in the chips the rebuild
+  after its number crosses the line.
 - **Not `HooprBadge`**, the HOSTING / WAITLIST capsule.
 
 **The rotating scoreboard and the month tile are gone** (2026-11-11).
@@ -482,7 +496,14 @@ completed`, ordered by `completedAt`), `HomeViewModel` recalculates the three
 numbers off that snapshot and writes them back through
 `UserProfileService.refreshStats` — the one write on this screen, placed here
 because both services are already held for the subscriptions above rather than
-by giving either a dependency on the other. The step that was missing, a write
+by giving either a dependency on the other. **The write only goes out when the
+profile doesn't already hold those numbers** (2026-11-13,
+`HomeViewModel.statsNeedingWrite`, `ParticipationStatsTests`): it stamps
+`updatedAt`, so sending it unchanged was still a write and a profile snapshot
+on every launch. **And `completedGames` is no longer a full server read each
+launch** — history comes from the on-device cache and only new completions are
+fetched (`CompletedSync`, `ARCHITECTURE.md`); nothing on this screen changed
+for it. The step that was missing, a write
 of `status: completed`, is the host's "Mark complete" control on `GameCard`
 (see `LocalRunsTab` below). So `hasStats` now turns true on a real account the
 first time a host marks one of their runs complete, rather than only on data

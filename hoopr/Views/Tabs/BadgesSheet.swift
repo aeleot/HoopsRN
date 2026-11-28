@@ -61,10 +61,7 @@ struct BadgesSheet: View {
 
     private func row(_ item: BadgeProgress) -> some View {
         HStack(alignment: .center, spacing: Spacing.md) {
-            Image(systemName: item.badge.symbol)
-                .hooprFont(22, weight: .semibold, maximumSize: 30)
-                .foregroundStyle(item.isEarned ? Color.hooprBrandAccent : Color.hooprSecondaryText)
-                .frame(width: 32, height: 32)
+            BadgeMedallion(symbol: item.badge.symbol, isEarned: item.isEarned, lit: false, diameter: 40)
 
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(item.badge.name)
@@ -79,15 +76,7 @@ struct BadgesSheet: View {
 
                 if !item.isEarned {
                     HStack(spacing: Spacing.sm) {
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.hooprFill)
-                                Capsule()
-                                    .fill(Color.hooprBrandAccent)
-                                    .frame(width: item.fraction == 0 ? 0 : max(6, proxy.size.width * item.fraction))
-                            }
-                        }
-                        .frame(height: 6)
+                        BadgeTrack(fraction: item.fraction)
 
                         Text(item.countText)
                             .hooprType(.caption)

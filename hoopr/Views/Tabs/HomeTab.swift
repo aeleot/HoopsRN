@@ -22,8 +22,9 @@ import SwiftUI
 ///   hairline — which is also what survives Dynamic Type: at `.accessibility3`
 ///   the hero-to-caption size ratio falls from 3.4× to 2.3× (`Typography.swift`),
 ///   so a hierarchy carried only by point size is a third gone. Position is not.
-/// - **Below the answer: your week, then your game** (the Home redesign,
-///   2026-11-11). `ThisWeekCard` is the goal, the bar, the streak and a
+/// - **Below the answer: tonight nearby, then your week, then your game**
+///   (the Home redesign, 2026-11-11; the nearby courts moved to the top
+///   2026-11-13). `ThisWeekCard` is the goal, the bar, the streak and a
 ///   Monday-to-Sunday strip that opens the month; `YourGameGrid` is four
 ///   numbers at once. The run counts are self-reported counters the owner's
 ///   client writes and they under-count by construction, so they never take
@@ -103,9 +104,16 @@ struct HomeTab: View {
                         ErrorBanner(message: message)
                     }
 
+                    // What's on now comes first (2026-11-13, at the user's
+                    // request): the courts with games today are why you open
+                    // the app; the goal and the badges are about your history.
+                    hotCourts
+
                     // Not until the games listener answers: "0 of 2" with
                     // an empty strip would be a claim about a week we
-                    // haven't looked at yet.
+                    // haven't looked at yet. Until then, the cards' shapes
+                    // (`HomeCardSkeleton`), so the page doesn't assemble
+                    // itself in front of you — the band's rule, kept here.
                     if viewModel.hasLoaded {
                         ThisWeekCard(
                             week: viewModel.week,
@@ -114,10 +122,15 @@ struct HomeTab: View {
                             onSetGoal: viewModel.setWeeklyGoal,
                             onOpenMonth: openMonth
                         )
+                        .transition(.opacity)
+                    } else {
+                        HomeCardSkeleton(rows: [(0.28, 12), (0.5, 36), (1, 10), (1, 44)])
+                            .transition(.opacity)
                     }
 
                     if !viewModel.yourGame.isEmpty {
                         yourGame
+                            .transition(.opacity)
                     }
 
                     // With the week: both are claims about your history, and
@@ -128,13 +141,19 @@ struct HomeTab: View {
                         NextBadgeCard(progress: viewModel.badges) {
                             badgesRoute = BadgesRoute()
                         }
+                        .transition(.opacity)
+                    } else {
+                        HomeCardSkeleton(rows: [(0.3, 12), (0.6, 44), (1, 8)])
+                            .transition(.opacity)
                     }
-
-                    hotCourts
                 }
                 .padding(.horizontal, Spacing.pageMargin)
                 .padding(.top, Spacing.xxl)
                 .padding(.bottom, Spacing.xxxl)
+                // The skeletons cross-fade into the cards, and the grid fades
+                // in when its numbers land, rather than everything cutting.
+                .animation(Motion.animation(.swap, reduceMotion: reduceMotion), value: viewModel.hasLoaded)
+                .animation(Motion.animation(.swap, reduceMotion: reduceMotion), value: viewModel.yourGame.isEmpty)
             }
         }
         .hooprStatusBarScrim()
@@ -729,6 +748,33 @@ nonisolated enum HomeHeroMetrics {
             context: nil
         )
         return max(1, Int((box.height / font.lineHeight).rounded()))
+    }
+}
+
+/// A card's shape while its numbers are on their way: the card chrome around
+/// rows of `hooprHoverFill` blocks at the proportions of what will replace it
+/// — the band's placeholder rule, for the cards under it. Each row is a
+/// fraction of the width and a height in points. Nothing moves; it is a still
+/// stand-in, and VoiceOver hears one "Loading" for it.
+struct HomeCardSkeleton: View {
+    let rows: [(width: CGFloat, height: CGFloat)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                GeometryReader { proxy in
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.hooprHoverFill)
+                        .frame(width: proxy.size.width * row.width)
+                }
+                .frame(height: row.height)
+            }
+        }
+        .padding(Spacing.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardChrome()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }
 

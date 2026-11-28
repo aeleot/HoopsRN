@@ -51,6 +51,9 @@ struct YourGameGrid: View {
             }
             .hooprType(.label)
             .foregroundStyle(Color.hooprScoreboardLabel)
+            // As tall as the crest, so the four label rows sit level whether
+            // a cell wears a symbol or the squad's crest.
+            .frame(minHeight: SquadCrest.Size.inline)
 
             valueText(stat)
                 .hooprType(Self.role(for: stat.kind))

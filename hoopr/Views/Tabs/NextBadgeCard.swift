@@ -20,6 +20,10 @@ struct NextBadgeCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Flipped on appear: the track fills to where you are rather than being
+    /// there already. A still frame under Reduce Motion.
+    @State private var appeared = false
+
     private var next: BadgeProgress? { BadgeProgress.next(in: progress) }
     private var earned: [BadgeProgress] { BadgeProgress.earned(in: progress) }
 
@@ -46,6 +50,10 @@ struct NextBadgeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardChrome()
         .animation(Motion.animation(.swap, reduceMotion: reduceMotion), value: progress)
+        .onAppear { appeared = true }
+        // A badge crossing the line while you're looking gets a tap, the
+        // way a confirmed run does — never on the first draw.
+        .sensoryFeedback(.success, trigger: earned.count) { old, new in new > old }
     }
 
     private var header: some View {
@@ -78,11 +86,7 @@ struct NextBadgeCard: View {
 
     private func nextBadge(_ next: BadgeProgress) -> some View {
         HStack(alignment: .center, spacing: Spacing.md) {
-            Image(systemName: next.badge.symbol)
-                .hooprFont(34, weight: .semibold, maximumSize: 48)
-                .foregroundStyle(Color.hooprBrandAccent)
-                .frame(width: 44, height: 44)
-                .accessibilityHidden(true)
+            BadgeMedallion(symbol: next.badge.symbol, isEarned: false)
 
             VStack(alignment: .leading, spacing: Spacing.hairline) {
                 Text(next.badge.name)
@@ -101,27 +105,16 @@ struct NextBadgeCard: View {
     }
 
     /// A thin track, filled to the fraction done. Decorative: the line above
-    /// says the number.
+    /// says the number. Nothing at all at zero — a sliver there read as "1%".
     private func track(_ next: BadgeProgress) -> some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.hooprFill)
-                Capsule()
-                    .fill(Color.hooprBrandAccent)
-                    .frame(width: max(8, proxy.size.width * next.fraction))
-            }
-        }
-        .frame(height: 8)
-        .accessibilityHidden(true)
+        BadgeTrack(fraction: appeared ? next.fraction : 0, height: 8)
+            .animation(Motion.animation(.move, reduceMotion: reduceMotion).delay(0.1), value: appeared)
+            .accessibilityHidden(true)
     }
 
     private var allEarned: some View {
         HStack(alignment: .center, spacing: Spacing.md) {
-            Image(systemName: "medal.fill")
-                .hooprFont(34, weight: .semibold, maximumSize: 48)
-                .foregroundStyle(Color.hooprBrandAccent)
-                .frame(width: 44, height: 44)
-                .accessibilityHidden(true)
+            BadgeMedallion(symbol: "medal.fill", isEarned: true)
 
             Text("You've earned every badge")
                 .hooprType(.headline)
@@ -152,5 +145,53 @@ struct NextBadgeCard: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Earned: " + earned.map(\.badge.name).joined(separator: ", "))
+    }
+}
+
+/// A badge's symbol on a round ground — the card's and the sheet's one
+/// picture of a badge, so an earned and an unearned one read the same way
+/// everywhere: the brand wash under an accent glyph for one that's lit (or
+/// the one being worked toward), the plain fill under a secondary glyph for
+/// one still dark. Decorative; the text beside it says which badge.
+struct BadgeMedallion: View {
+    let symbol: String
+    let isEarned: Bool
+    /// `true` for the card's next badge: lit like an earned one, since it's
+    /// the badge in play.
+    var isLit: Bool { isEarned || lit }
+    var lit = true
+    var diameter: CGFloat = 48
+
+    var body: some View {
+        Circle()
+            .fill(isLit ? Color.hooprBrandWash : Color.hooprFill)
+            .frame(width: diameter, height: diameter)
+            .overlay {
+                Image(systemName: symbol)
+                    .hooprFont(diameter * 0.44, weight: .semibold, maximumSize: diameter * 0.6)
+                    .foregroundStyle(isLit ? Color.hooprBrandAccent : Color.hooprSecondaryText)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// A capsule track filled to `fraction` — the card's and the sheet's progress
+/// bar. Empty at zero, never a sliver.
+struct BadgeTrack: View {
+    let fraction: Double
+    var height: CGFloat = 6
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.hooprFill)
+                if fraction > 0 {
+                    Capsule()
+                        .fill(Color.hooprBrandAccent)
+                        .frame(width: max(height, proxy.size.width * min(1, fraction)))
+                }
+            }
+        }
+        .frame(height: height)
     }
 }

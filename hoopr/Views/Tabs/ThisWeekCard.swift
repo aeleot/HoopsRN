@@ -25,6 +25,14 @@ struct ThisWeekCard: View {
     let onSetGoal: (Int) -> Void
     let onOpenMonth: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Flipped on appear: the bar's filled segments grow in from the leading
+    /// edge, one after another, rather than being there already — the one
+    /// moment the card draws attention to the number. A still frame under
+    /// Reduce Motion.
+    @State private var appeared = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -44,6 +52,9 @@ struct ThisWeekCard: View {
         .padding(Spacing.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardChrome()
+        .onAppear { appeared = true }
+        // A tick when the goal changes, as a picker gives.
+        .sensoryFeedback(.selection, trigger: goal)
     }
 
     // MARK: - Rows
@@ -125,36 +136,60 @@ struct ThisWeekCard: View {
 
     private var progressBar: some View {
         HStack(spacing: 6) {
-            ForEach(Array(WeekProgress.segments(done: week.done, booked: week.booked, goal: goal).enumerated()), id: \.offset) { _, segment in
+            ForEach(Array(WeekProgress.segments(done: week.done, booked: week.booked, goal: goal).enumerated()), id: \.offset) { index, segment in
                 WeekSegment(segment: segment)
+                    // The empty track is the ground; only a filled segment
+                    // grows in, each a beat after the last.
+                    .scaleEffect(x: segment == .open || appeared ? 1 : 0, anchor: .leading)
+                    .animation(
+                        Motion.animation(.move, reduceMotion: reduceMotion).delay(Double(index) * 0.08),
+                        value: appeared
+                    )
             }
         }
         .frame(height: 10)
         .accessibilityHidden(true)
     }
 
+    /// The counts opposite the streak — on one line where both fit, the
+    /// streak under the counts where they don't (the accessibility sizes,
+    /// where the counts were breaking a word a line).
     private var caption: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
-            Text(WeekProgress.caption(done: week.done, booked: week.booked))
-                .hooprType(.caption)
-                .foregroundStyle(Color.hooprSecondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: Spacing.sm)
-
-            if let streakText = WeekProgress.streakText(streak) {
-                HStack(spacing: Spacing.xs) {
-                    Image(systemName: "flame.fill")
-                        .foregroundStyle(Color.hooprBrandAccent)
-                    Text(streakText)
-                        .foregroundStyle(Color.hooprPrimaryText)
-                }
-                .hooprType(.caption)
-                .fontWeight(.semibold)
-                .lineLimit(1)
-                .fixedSize()
-                .accessibilityElement(children: .combine)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+                captionText.fixedSize()
+                Spacer(minLength: Spacing.sm)
+                streakLine
             }
+
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                captionText
+                streakLine
+            }
+        }
+    }
+
+    private var captionText: some View {
+        Text(WeekProgress.caption(done: week.done, booked: week.booked))
+            .hooprType(.caption)
+            .foregroundStyle(Color.hooprSecondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var streakLine: some View {
+        if let streakText = WeekProgress.streakText(streak) {
+            HStack(spacing: Spacing.xs) {
+                Image(systemName: "flame.fill")
+                    .foregroundStyle(Color.hooprBrandAccent)
+                Text(streakText)
+                    .foregroundStyle(Color.hooprPrimaryText)
+            }
+            .hooprType(.caption)
+            .fontWeight(.semibold)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityElement(children: .combine)
         }
     }
 
