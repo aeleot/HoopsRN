@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Home's "This week" card (the Home redesign, 2026-11-11 — it replaced the
-/// rotating scoreboard's "Done this week" panel and the month tile).
+/// The "This week" card (the Home redesign, 2026-11-11 — it replaced the
+/// rotating scoreboard's "Done this week" panel and the month tile). On the
+/// Profile tab's Goals pane since 2026-11-27; Home shows `GoalCard` instead.
 ///
 /// Five rows, in this order:
 ///

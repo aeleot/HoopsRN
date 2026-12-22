@@ -22,10 +22,11 @@ import SwiftUI
 ///   hairline — which is also what survives Dynamic Type: at `.accessibility3`
 ///   the hero-to-caption size ratio falls from 3.4× to 2.3× (`Typography.swift`),
 ///   so a hierarchy carried only by point size is a third gone. Position is not.
-/// - **Below the answer: tonight nearby, then your week, then your game**
+/// - **Below the answer: tonight nearby, then your goal, then your game**
 ///   (the Home redesign, 2026-11-11; the nearby courts moved to the top
-///   2026-11-13). `ThisWeekCard` is the goal, the bar, the streak and a
-///   Monday-to-Sunday strip that opens the month; `YourGameGrid` is four
+///   2026-11-13). `GoalCard` is one goal and a bar, and opens the Profile
+///   tab's Goals pane (2026-11-27 — the week strip, the month, the streak and
+///   the badges moved there with `ThisWeekCard`); `YourGameGrid` is four
 ///   numbers at once. The run counts are self-reported counters the owner's
 ///   client writes and they under-count by construction, so they never take
 ///   the hero's numeral tier — that is kept for the answer and for a squad's
@@ -35,22 +36,10 @@ import SwiftUI
 ///   action flashed at people who were, in fact, signed up for something.
 struct HomeTab: View {
     @StateObject private var viewModel: HomeViewModel
-    @StateObject private var calendar: RunCalendarViewModel
     @ObservedObject private var friendService: FriendService
     @ObservedObject private var squadService: SquadService
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-
-    /// The month popup, presented on the month it opens at.
-    @State private var calendarMonth: CalendarMonth?
-
-    /// The badges sheet, presented with `sheet(item:)` like the house's other
-    /// sheets.
-    private struct BadgesRoute: Identifiable {
-        let id = 0
-    }
-
-    @State private var badgesRoute: BadgesRoute?
 
     /// Handed up rather than handled here — switching tabs and presenting the
     /// inbox are the shell's jobs, and Home is the one screen that wants to
@@ -58,6 +47,8 @@ struct HomeTab: View {
     let onOpenInbox: () -> Void
     let onOpenRuns: () -> Void
     let onOpenMap: (Court?) -> Void
+    /// The goal card's way into the Goals pane of the Profile tab.
+    let onOpenGoals: () -> Void
 
     init(
         authService: AuthService,
@@ -68,15 +59,18 @@ struct HomeTab: View {
         friendService: FriendService,
         squadService: SquadService,
         seasonGameService: SeasonGameService,
+        goalStore: WeeklyGoalStore,
         onOpenInbox: @escaping () -> Void,
         onOpenRuns: @escaping () -> Void,
-        onOpenMap: @escaping (Court?) -> Void
+        onOpenMap: @escaping (Court?) -> Void,
+        onOpenGoals: @escaping () -> Void
     ) {
         self.friendService = friendService
         self.squadService = squadService
         self.onOpenInbox = onOpenInbox
         self.onOpenRuns = onOpenRuns
         self.onOpenMap = onOpenMap
+        self.onOpenGoals = onOpenGoals
         _viewModel = StateObject(wrappedValue: HomeViewModel(
             authService: authService,
             courtService: courtService,
@@ -84,13 +78,10 @@ struct HomeTab: View {
             gameService: gameService,
             userProfileService: userProfileService,
             squadService: squadService,
-            seasonGameService: seasonGameService
-        ))
-        _calendar = StateObject(wrappedValue: RunCalendarViewModel(
-            gameService: gameService,
             seasonGameService: seasonGameService,
-            squadService: squadService,
-            userProfileService: userProfileService
+            // The shell's one store, shared with the Profile tab's Goals pane,
+            // so a goal set there is the goal this card shows.
+            goalStore: goalStore
         ))
     }
 
@@ -109,41 +100,34 @@ struct HomeTab: View {
                     // the app; the goal and the badges are about your history.
                     hotCourts
 
-                    // Not until the games listener answers: "0 of 2" with
-                    // an empty strip would be a claim about a week we
-                    // haven't looked at yet. Until then, the cards' shapes
-                    // (`HomeCardSkeleton`), so the page doesn't assemble
-                    // itself in front of you — the band's rule, kept here.
-                    if viewModel.hasLoaded {
-                        ThisWeekCard(
-                            week: viewModel.week,
-                            goal: viewModel.weeklyGoal,
-                            streak: viewModel.participationStreak,
-                            onSetGoal: viewModel.setWeeklyGoal,
-                            onOpenMonth: openMonth
-                        )
-                        .transition(.opacity)
-                    } else {
-                        HomeCardSkeleton(rows: [(0.28, 12), (0.5, 36), (1, 10), (1, 44)])
+                    // Not until the games listener answers: "0 of 2" would be
+                    // a claim about a week we haven't looked at yet. Until
+                    // then, the card's shape (`HomeCardSkeleton`), so the page
+                    // doesn't assemble itself in front of you — the band's
+                    // rule, kept here. One goal and a bar (2026-11-27); the
+                    // week's detail, the streak and the badges are in the
+                    // Profile tab's Goals pane, which the card opens.
+                    // Headed like the other sections, outside the card
+                    // (2026-11-27 cleanup): the heading names the section,
+                    // the card is the one thing to tap.
+                    VStack(alignment: .leading, spacing: Spacing.md) {
+                        sectionHeading("Goals")
+
+                        if viewModel.hasLoaded {
+                            GoalCard(
+                                done: viewModel.week.done,
+                                goal: viewModel.weeklyGoal,
+                                onSeeGoals: onOpenGoals
+                            )
                             .transition(.opacity)
+                        } else {
+                            HomeCardSkeleton(rows: [(0.6, 20), (1, 10)])
+                                .transition(.opacity)
+                        }
                     }
 
                     if !viewModel.yourGame.isEmpty {
                         yourGame
-                            .transition(.opacity)
-                    }
-
-                    // With the week: both are claims about your history, and
-                    // "First run, 1 more run to go" is the nudge a new
-                    // account should see — but not before the listener has
-                    // answered.
-                    if viewModel.hasLoaded {
-                        NextBadgeCard(progress: viewModel.badges) {
-                            badgesRoute = BadgesRoute()
-                        }
-                        .transition(.opacity)
-                    } else {
-                        HomeCardSkeleton(rows: [(0.3, 12), (0.6, 44), (1, 8)])
                             .transition(.opacity)
                     }
                 }
@@ -159,12 +143,8 @@ struct HomeTab: View {
         .hooprStatusBarScrim()
         .background(Color.hooprBackground)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay { calendarPopup }
-        .sheet(item: $badgesRoute) { _ in
-            BadgesSheet(progress: viewModel.badges) { badgesRoute = nil }
-        }
-        // "Today" moves at midnight with no snapshot to say so; the strip
-        // catches up when Home is next seen.
+        // "Today" moves at midnight with no snapshot to say so; the goal
+        // card catches up when Home is next seen.
         .onAppear(perform: viewModel.refreshWeek)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { viewModel.refreshWeek() }
@@ -403,7 +383,9 @@ struct HomeTab: View {
     /// affordance at all, so the most-opened screen in the app read as a
     /// scoreboard you cannot act on. The screen's design requires one action
     /// in or under the band. It was a "Your runs ›" line until 2026-09-24, when the user
-    /// replaced it with an arrow and made the whole band the target.
+    /// replaced it with an arrow and made the whole band the target. A
+    /// chevron since 2026-11-27, the one "goes somewhere" glyph every Home
+    /// card uses.
     ///
     /// Deliberately a cue rather than a filled button: the action is
     /// *navigation to a decision*, not the decision itself — join, leave and
@@ -421,7 +403,7 @@ struct HomeTab: View {
     /// Hidden from VoiceOver: it is a picture of the action, and the action is
     /// on the element beside it (`bookedAnswer`).
     private var runsArrow: some View {
-        Image(systemName: "arrow.right")
+        Image(systemName: "chevron.right")
             .hooprFont(18, weight: .semibold, maximumSize: 24)
             .foregroundStyle(Color.hooprPrimaryText)
             .accessibilityHidden(true)
@@ -476,7 +458,9 @@ struct HomeTab: View {
             }
 
             rowWithArrow {
-                Text("Join one nearby or start your own.")
+                // Short (2026-11-27): "Tonight nearby" right below names
+                // the courts, so this needn't say "nearby" too.
+                Text("Join one or start your own.")
                     .hooprType(.body)
                     .foregroundStyle(Color.hooprSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -536,10 +520,7 @@ struct HomeTab: View {
     @ViewBuilder
     private var hotCourts: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Tonight nearby")
-                .hooprType(.label)
-                .foregroundStyle(Color.hooprSecondaryText)
-                .accessibilityAddTraits(.isHeader)
+            sectionHeading("Tonight nearby")
 
             Group {
                 switch viewModel.nearbySection {
@@ -642,53 +623,19 @@ struct HomeTab: View {
     /// with no completed run and no squad (`HomeViewModel.yourGame`).
     private var yourGame: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Your game")
-                .hooprType(.label)
-                .foregroundStyle(Color.hooprSecondaryText)
-                .accessibilityAddTraits(.isHeader)
+            sectionHeading("Your game")
 
             YourGameGrid(stats: viewModel.yourGame)
         }
     }
 
-    /// The week strip's way into the month popup.
-    private func openMonth() {
-        withAnimation(Motion.animation(.snap, reduceMotion: reduceMotion)) {
-            calendarMonth = calendar.open()
-        }
-    }
-
-    /// The month, as one box over a dimmed Home (the user's call: smaller than
-    /// a slide-up sheet, with an X). The backdrop closes it too.
-    ///
-    /// Two insertions, not one, so each takes its own transition: the backdrop
-    /// fades, the card settles in on `Motion.present`.
-    private var calendarPopup: some View {
-        ZStack {
-            if calendarMonth != nil {
-                Color.hooprBackdrop
-                    .ignoresSafeArea()
-                    .onTapGesture(perform: closeCalendar)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-            }
-
-            if calendarMonth != nil {
-                RunCalendarPopup(
-                    page: calendar.page,
-                    onPage: calendar.showMonth(offset:),
-                    onRetry: calendar.retry,
-                    onClose: closeCalendar
-                )
-                .transition(Motion.present(reduceMotion: reduceMotion))
-            }
-        }
-    }
-
-    private func closeCalendar() {
-        withAnimation(Motion.animation(.snap, reduceMotion: reduceMotion)) {
-            calendarMonth = nil
-        }
+    /// A section's heading — "Tonight nearby", "Goals", "Your game" — in one
+    /// spelling, so the three can't drift apart in colour or weight.
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .hooprType(.label)
+            .foregroundStyle(Color.hooprSecondaryText)
+            .accessibilityAddTraits(.isHeader)
     }
 
     /// Caps at the same ceiling the heat ramp does — the colour runs out of

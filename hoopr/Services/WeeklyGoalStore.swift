@@ -1,7 +1,9 @@
 import Combine
 import Foundation
 
-/// How many runs a week you're aiming for — Home's "This week" card.
+/// How many runs a week you're aiming for — Home's goal card and the Profile
+/// tab's Goals pane. One instance, owned by `MainTabView` and handed to both,
+/// so a change on one screen is heard on the other.
 ///
 /// **Deliberately on-device** (the Home redesign's decision 5, 2026-11-11): a
 /// goal is a personal nudge, meaningful on the phone you set it on, and not

@@ -320,7 +320,7 @@ final class HomeWeekTests: XCTestCase {
 
         let cell = yourGame(games: games)[2]
         XCTAssertEqual(cell.value, "1")
-        XCTAssertEqual(cell.detail, "run you hosted")
+        XCTAssertEqual(cell.detail, "all time")
     }
 
     func testTheSquadCellWithoutASquadSaysSo() {
@@ -340,8 +340,12 @@ final class HomeWeekTests: XCTestCase {
         XCTAssertEqual(cell.standing, standing)
     }
 
-    func testRunsIsSingularAtOne() {
-        XCTAssertEqual(yourGame(count: 1)[0].detail, "run in all")
-        XCTAssertEqual(yourGame(count: 27)[0].detail, "runs in all")
+    /// The label says what is counted, so the line under the number says
+    /// only the span — never "runs" a second time.
+    func testRunsLineGivesTheSpanNotTheNounAgain() {
+        XCTAssertEqual(yourGame(count: 1)[0].detail, "all time")
+        XCTAssertEqual(yourGame(count: 27)[0].detail, "all time")
+        // VoiceOver still hears the noun, where there is no label to read.
+        XCTAssertEqual(yourGame(count: 1)[0].spoken, "Runs, 1 run in all")
     }
 }

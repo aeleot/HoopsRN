@@ -43,6 +43,15 @@ struct MainTabView: View {
     /// `courtToShowOnMap` hand-off, for the Seasons tab.
     @State private var matchToOpen: SeasonsTab.MatchDestination?
 
+    /// Which pane the Profile tab shows. Held here so Home's goal card can
+    /// open that tab on its Goals pane (2026-11-27).
+    @State private var profilePane: ProfileView.Pane = .profile
+
+    /// The weekly goal, one store for the whole app: Home's goal card reads
+    /// it and the Profile tab's Goals pane sets it. Two stores over the same
+    /// `UserDefaults` key wouldn't hear each other's changes.
+    @StateObject private var goalStore: WeeklyGoalStore
+
     @ObservedObject private var authService: AuthService
     @ObservedObject private var userProfileService: UserProfileService
     private let courtService: CourtService
@@ -94,6 +103,7 @@ struct MainTabView: View {
         self.inviteRouter = inviteRouter
         self.recentCourtsStore = recentCourtsStore
         self.weatherService = weatherService
+        _goalStore = StateObject(wrappedValue: WeeklyGoalStore())
         _discoveryRegions = State(initialValue: DiscoveryRegions.publisher(
             courts: courtService.$courts,
             fix: locationService.$coordinate,
@@ -218,11 +228,16 @@ struct MainTabView: View {
                     friendService: friendService,
                     squadService: squadService,
                     seasonGameService: seasonGameService,
+                    goalStore: goalStore,
                     onOpenInbox: openInbox,
                     onOpenRuns: { selectedScreen = .runs },
                     onOpenMap: { court in
                         courtToShowOnMap = court
                         selectedScreen = .map
+                    },
+                    onOpenGoals: {
+                        profilePane = .goals
+                        selectedScreen = .profile
                     }
                 )
             }
@@ -293,6 +308,10 @@ struct MainTabView: View {
                     courtService: courtService,
                     friendService: friendService,
                     squadService: squadService,
+                    gameService: gameService,
+                    seasonGameService: seasonGameService,
+                    goalStore: goalStore,
+                    pane: $profilePane,
                     onOpenInbox: openInbox
                 )
             }

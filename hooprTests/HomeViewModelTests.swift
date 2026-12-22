@@ -156,7 +156,7 @@ final class HomeViewModelTests: XCTestCase {
 
     /// **The booked court was the whole list: it stays.** Dropping it would
     /// empty the list, and an empty list switches the section to its map
-    /// preview — "Nothing on nearby yet" — beside a hero saying you're playing
+    /// preview — "No runs yet" — beside a hero saying you're playing
     /// tonight. The live account on 2026-10-09 is exactly this case.
     func testTheListIsKeptWhenTheBookedCourtIsAllOfIt() {
         let ranked = [hot("long-meadow", 1)]

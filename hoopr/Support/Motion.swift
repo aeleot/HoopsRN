@@ -35,7 +35,7 @@ import UIKit
 /// colour say the same thing.
 ///
 /// **And a second, which isn't either: the empty-state map's drift** (`Drift`,
-/// Home's "Tonight nearby" preview). The map behind "Nothing on nearby yet"
+/// Home's "Tonight nearby" preview). The map behind "No runs yet"
 /// wanders a few points on a slow loop and its dots ping on `Glow`'s clock, so
 /// an empty answer still reads as a live place. Bounded the same three ways:
 /// only on that one decorative map, it moves no layout (the map is drawn

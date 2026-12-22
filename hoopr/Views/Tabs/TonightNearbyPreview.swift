@@ -13,17 +13,17 @@ import SwiftUI
 ///
 /// - The dots are `CourtHeat`'s tier for no runs — what the same courts show as
 ///   on the map you land on. Never a busy colour.
-/// - The rows under the map are **ghosts**: bars where a name and a count would
-///   be, never a real court beside a made-up number, which would read as a real
-///   run. Their dots carry the heat ramp so the shape says "this is where busy
-///   courts will be listed", and nothing on them can be read.
+/// - The rows under the map are **the two nearest real courts**, with their
+///   distance — never a run count, so nothing reads as a run that isn't on.
+///   They replaced grey "ghost" bars (2026-11-27 cleanup) that sat beside the
+///   empty-state copy and read as a card still loading.
 /// - The courts are the nearest `HomeViewModel.previewCourtLimit` to the same
 ///   origin every distance reads, not `hotCourts` (which ranks the whole
 ///   dataset by how busy, not by how near).
 ///
 /// **One button, one VoiceOver element.** The whole card opens the map with
-/// nothing selected. The map and the ghost rows are hidden from VoiceOver and
-/// take no touches; the card's label and hint say what it is and what it does.
+/// nothing selected. The map is hidden from VoiceOver and takes no touches;
+/// the card's one label names the courts and says nothing is on.
 ///
 /// **Motion is ambient and bounded** (`Motion.Drift`, `Motion.Glow`): the map
 /// wanders a few points on a 24-second loop and the dots ping on the busy
@@ -37,6 +37,7 @@ struct TonightNearbyPreview: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
                 mapArea
+                courtRows
                 callToAction
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -47,7 +48,8 @@ struct TonightNearbyPreview: View {
             .contentShape(RoundedRectangle(cornerRadius: CardChrome.cornerRadius))
         }
         .buttonStyle(.hooprPress)
-        .accessibilityLabel("Nothing on nearby yet")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.spokenSummary(listed: listed, origin: origin))
         .accessibilityHint("Opens the map.")
     }
 
@@ -57,13 +59,12 @@ struct TonightNearbyPreview: View {
     /// Type — nothing on it is text — so at `.accessibility3` the card grows
     /// only by the copy beneath it, which reflows.
     enum Layout {
-        /// The map, ghost rows included.
-        static let mapHeight: CGFloat = 208
-        /// The ghost rows' block: two rows, one hairline, a little air below.
-        static let ghostRowHeight: CGFloat = 38
-        static let ghostBlockHeight: CGFloat = ghostRowHeight * 2 + 1 + Spacing.xs
-        /// How far above the ghost rows the scrim takes to go solid.
-        static let scrimFade: CGFloat = 44
+        /// The map alone; the court rows sit on the card's surface below it.
+        static let mapHeight: CGFloat = 150
+        /// How far the scrim takes to fade the map into the card's surface.
+        static let scrimFade: CGFloat = 36
+        /// How many of the nearest courts are listed under the map.
+        static let listedCourts = 2
     }
 
     // MARK: - The map
@@ -71,11 +72,7 @@ struct TonightNearbyPreview: View {
     private var mapArea: some View {
         ZStack(alignment: .bottom) {
             DriftingMap(courts: courts, origin: origin)
-
             scrim
-
-            ghostRows
-                .frame(height: Layout.ghostBlockHeight, alignment: .top)
         }
         .frame(maxWidth: .infinity)
         .frame(height: Layout.mapHeight)
@@ -84,112 +81,108 @@ struct TonightNearbyPreview: View {
         .accessibilityHidden(true)
     }
 
-    /// The card's own surface rising over the lower map, so the ghost rows
-    /// and the copy below sit on a ground whose every pairing is asserted —
-    /// map tiles are not a ground anything can be measured against.
+    /// The card's own surface rising over the map's lower edge, so the rows
+    /// below meet a ground whose every pairing is asserted rather than a cut.
     private var scrim: some View {
-        let height = Layout.ghostBlockHeight + Layout.scrimFade
-        return LinearGradient(
-            stops: [
-                .init(color: Color.hooprSurface.opacity(0), location: 0),
-                .init(color: Color.hooprSurface, location: Layout.scrimFade / height),
-                .init(color: Color.hooprSurface, location: 1),
-            ],
+        LinearGradient(
+            colors: [Color.hooprSurface.opacity(0), Color.hooprSurface],
             startPoint: .top,
             endPoint: .bottom
         )
-        .frame(height: height)
+        .frame(height: Layout.scrimFade)
     }
 
-    // MARK: - Ghost rows
+    // MARK: - Court rows
 
-    /// The shape of `HomeTab`'s hot-court row with nothing in it: a heat dot,
-    /// a name bar over a city bar, a count bar at the trailing edge.
-    private struct Ghost {
-        let gameCount: Int
-        let nameWidth: CGFloat
-        let cityWidth: CGFloat
+    private var listed: [Court] {
+        Array(courts.prefix(Layout.listedCourts))
     }
 
-    /// A busy court over a quiet one, so the dots show the ramp has a range.
-    private static let ghosts = [
-        Ghost(gameCount: 3, nameWidth: 148, cityWidth: 64),
-        Ghost(gameCount: 1, nameWidth: 112, cityWidth: 52),
-    ]
-
-    private var ghostRows: some View {
+    /// The nearest courts, shaped like `HomeTab`'s hot-court row: the no-runs
+    /// dot, the name over the city, the distance where a count would be.
+    private var courtRows: some View {
         VStack(spacing: 0) {
-            ForEach(Array(Self.ghosts.enumerated()), id: \.offset) { index, ghost in
+            ForEach(Array(listed.enumerated()), id: \.element.id) { index, court in
                 if index > 0 {
                     Rectangle()
                         .fill(Color.hooprBorder)
                         .frame(height: 1)
                 }
-                ghostRow(ghost)
+                courtRow(court)
             }
         }
         .padding(.horizontal, Spacing.cardPadding)
     }
 
-    private func ghostRow(_ ghost: Ghost) -> some View {
+    private func courtRow(_ court: Court) -> some View {
         HStack(spacing: Spacing.md) {
             Circle()
-                .fill(CourtHeat.color(forGameCount: ghost.gameCount))
+                .fill(CourtHeat.color(forGameCount: 0))
                 .frame(width: 10, height: 10)
-                // Faded with the bars: a picture of a row, not a row.
-                .opacity(0.55)
 
-            VStack(alignment: .leading, spacing: 5) {
-                bar(width: ghost.nameWidth, height: 9)
-                bar(width: ghost.cityWidth, height: 6)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(court.displayName)
+                    .hooprType(.subhead)
+                    .foregroundStyle(Color.hooprPrimaryText)
+                    .lineLimit(1)
+
+                Text(court.city)
+                    .hooprType(.caption)
+                    .foregroundStyle(Color.hooprSecondaryText)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: Spacing.sm)
 
-            bar(width: 34, height: 9)
+            Text(Distance.text(Distance.between(origin, court.coordinate)))
+                .hooprType(.caption)
+                .monospacedDigit()
+                .foregroundStyle(Color.hooprSecondaryText)
+                .fixedSize()
         }
-        .frame(height: Layout.ghostRowHeight)
+        .padding(.vertical, Spacing.md)
     }
 
-    /// The loading skeletons' fill (`hooprHoverFill`), so a placeholder reads
-    /// the same everywhere in the app.
-    private func bar(width: CGFloat, height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: height / 2, style: .continuous)
-            .fill(Color.hooprHoverFill)
-            .frame(width: width, height: height)
+    /// What VoiceOver reads for the whole card.
+    nonisolated static func spokenSummary(listed: [Court], origin: CLLocationCoordinate2D) -> String {
+        let courts = listed.map {
+            "\($0.displayName), \(Distance.text(Distance.between(origin, $0.coordinate)))"
+        }
+        return (["No runs nearby yet"] + courts).joined(separator: ". ")
     }
 
     // MARK: - The call to action
 
-    /// On the card's plain surface, below the map, where primary and secondary
-    /// text are pairings `ThemeContrastTests` already holds.
-    ///
-    /// The arrow is the band's (`HomeTab.runsArrow`): the same glyph, size and
-    /// colour say "this whole thing goes somewhere" in both places.
+    /// One line: the state on the left, where the tap goes on the right.
+    /// It was a headline and a sentence ("Nothing on nearby yet / Open the map
+    /// to find a court and start a run.") that repeated the band's own "No
+    /// run tonight / Join one nearby or start your own." two inches above.
     private var callToAction: some View {
-        HStack(alignment: .center, spacing: Spacing.md) {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text("Nothing on nearby yet")
-                    .hooprType(.headline)
-                    .foregroundStyle(Color.hooprPrimaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+            Text("No runs yet")
+                .hooprType(.body)
+                .foregroundStyle(Color.hooprSecondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text("Open the map to find a court and start a run.")
-                    .hooprType(.body)
-                    .foregroundStyle(Color.hooprSecondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Spacing.xs) {
+                Text("Open map")
+                Image(systemName: "chevron.right")
+                    .imageScale(.small)
             }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Image(systemName: "arrow.right")
-                .hooprFont(18, weight: .semibold, maximumSize: 24)
-                .foregroundStyle(Color.hooprPrimaryText)
-                .accessibilityHidden(true)
+            .hooprType(.body)
+            .fontWeight(.semibold)
+            .foregroundStyle(Color.hooprBrandAccent)
+            .fixedSize()
         }
         .padding(.horizontal, Spacing.cardPadding)
-        .padding(.top, Spacing.xs)
+        .padding(.top, Spacing.sm)
         .padding(.bottom, Spacing.cardPadding)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.hooprBorder)
+                .frame(height: 1)
+                .padding(.horizontal, Spacing.cardPadding)
+        }
     }
 }
 
@@ -272,10 +265,9 @@ private struct DriftingMap: View {
 /// `interactionModes: []` and no hit testing: it is a picture of the map, and
 /// the card it sits in is the button.
 ///
-/// **The bottom safe area is the ghost rows' block.** MapKit frames its camera
-/// and places its logo and legal link inside the safe area, so this keeps both
-/// above the scrim instead of behind it, and centres the courts in the part of
-/// the map you can see.
+/// **The bottom safe area is the scrim.** MapKit frames its camera and places
+/// its logo and legal link inside the safe area, so this keeps both above the
+/// scrim instead of behind it.
 private struct PreviewMap: View, Equatable {
     let courts: [Court]
     let origin: CLLocationCoordinate2D
@@ -306,7 +298,7 @@ private struct PreviewMap: View, Equatable {
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
         .safeAreaPadding(.horizontal, Motion.Drift.overscan)
         .safeAreaPadding(.top, Motion.Drift.overscan)
-        .safeAreaPadding(.bottom, Motion.Drift.overscan + TonightNearbyPreview.Layout.ghostBlockHeight)
+        .safeAreaPadding(.bottom, Motion.Drift.overscan + TonightNearbyPreview.Layout.scrimFade)
     }
 }
 

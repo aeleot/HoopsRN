@@ -55,7 +55,7 @@ final class HomeViewModel: ObservableObject {
         let kind: Kind
         let label: String
         let value: String
-        /// The line under the number — "runs in all", "10 nearby to try", the
+        /// The line under the number — "all time", "10 nearby to try", the
         /// squad's name.
         let detail: String
         /// What VoiceOver says for the cell.
@@ -551,7 +551,7 @@ final class HomeViewModel: ObservableObject {
     ///   hero reading "Tomorrow" repeats nothing in it.
     /// - **Never empty because of this.** If the booked court was the whole
     ///   list, the list stays as it was: an empty list switches the section to
-    ///   its map preview, "Nothing on nearby yet", which would say the opposite
+    ///   its map preview, "No runs yet", which would say the opposite
     ///   of what is true.
     ///
     /// `ranked` comes from `rankHotCourts` with room for one more than `limit`,
@@ -604,7 +604,7 @@ final class HomeViewModel: ObservableObject {
     /// the ranking above, so the rule is tested without a service.
     ///
     /// **A failure outranks emptiness.** With the listener down, an empty
-    /// list is an absence of an answer, and the preview — "Nothing on nearby
+    /// list is an absence of an answer, and the preview — "No runs
     /// yet" — would state one. A list already on screen stays: it is stale,
     /// not wrong, and the banner above says so.
     nonisolated static func nearbySection(
@@ -701,7 +701,10 @@ final class HomeViewModel: ObservableObject {
             kind: .runs,
             label: "Runs",
             value: "\(completedCount)",
-            detail: completedCount == 1 ? "run in all" : "runs in all",
+            // The label already says what is counted; the line says over
+            // what span (2026-11-27 cleanup — "Runs / 5 / runs in all" said
+            // "runs" twice).
+            detail: "all time",
             spoken: completedCount == 1 ? "Runs, 1 run in all" : "Runs, \(completedCount) runs in all",
             standing: nil
         )
@@ -718,7 +721,7 @@ final class HomeViewModel: ObservableObject {
             kind: .hosted,
             label: "Hosted",
             value: "\(hosted)",
-            detail: hosted == 1 ? "run you hosted" : "runs you hosted",
+            detail: "all time",
             spoken: hosted == 1 ? "Hosted, 1 run you hosted" : "Hosted, \(hosted) runs you hosted",
             standing: nil
         )

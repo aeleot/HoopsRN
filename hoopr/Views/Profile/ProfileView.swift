@@ -23,13 +23,18 @@ import SwiftUI
 struct ProfileView: View {
     /// Which half of the screen is showing. Ordered as the selector renders
     /// them, left to right.
+    ///
+    /// **Goals** joined 2026-11-27: the weekly goal, the week against it, the
+    /// streak and the badges — what Home's goal card opens.
     enum Pane: Hashable, CaseIterable {
         case profile
+        case goals
         case friends
 
         var title: String {
             switch self {
             case .profile: "Profile"
+            case .goals: "Goals"
             case .friends: "Friends"
             }
         }
@@ -37,6 +42,7 @@ struct ProfileView: View {
         var symbol: String {
             switch self {
             case .profile: "person.crop.circle"
+            case .goals: "target"
             case .friends: "person.2.fill"
             }
         }
@@ -49,6 +55,13 @@ struct ProfileView: View {
     /// views are stateless and are rebuilt on every switch.
     @StateObject private var friendsViewModel: FriendsViewModel
 
+    /// The Goals pane's week and badges, and the month its strip opens. Held
+    /// by the screen, like the friends model, so neither restarts on a pane
+    /// switch. The calendar moved here from Home with the strip (2026-11-27)
+    /// — one instance in the app, so its month fetch isn't doubled.
+    @StateObject private var goalsViewModel: GoalsViewModel
+    @StateObject private var calendar: RunCalendarViewModel
+
     /// Held only for `InboxButton` in the top bar, which observes both
     /// itself. The inbox the button opens is presented by `MainTabView`, not
     /// here — it's one sheet over whichever tab is showing.
@@ -57,7 +70,23 @@ struct ProfileView: View {
 
     private let onOpenInbox: () -> Void
 
-    @State private var pane: Pane = .profile
+    /// Owned by the shell (`MainTabView`), so Home's goal card can open this
+    /// tab on the Goals pane.
+    @Binding private var pane: Pane
+
+    /// The month popup, presented on the month it opens at.
+    @State private var calendarMonth: CalendarMonth?
+
+    /// The badges sheet, presented with `sheet(item:)` like the house's other
+    /// sheets.
+    private struct BadgesRoute: Identifiable {
+        let id = 0
+    }
+
+    @State private var badgesRoute: BadgesRoute?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     /// How far the content has scrolled, and how tall the identity block is —
     /// together they say whether the top bar has anything to show. See
@@ -119,11 +148,30 @@ struct ProfileView: View {
         courtService: CourtService,
         friendService: FriendService,
         squadService: SquadService,
+        gameService: GameService,
+        seasonGameService: SeasonGameService,
+        goalStore: WeeklyGoalStore,
+        pane: Binding<Pane>,
         onOpenInbox: @escaping () -> Void
     ) {
         self.friendService = friendService
         self.squadService = squadService
         self.onOpenInbox = onOpenInbox
+        _pane = pane
+        _goalsViewModel = StateObject(wrappedValue: GoalsViewModel(
+            authService: authService,
+            gameService: gameService,
+            userProfileService: userProfileService,
+            squadService: squadService,
+            seasonGameService: seasonGameService,
+            goalStore: goalStore
+        ))
+        _calendar = StateObject(wrappedValue: RunCalendarViewModel(
+            gameService: gameService,
+            seasonGameService: seasonGameService,
+            squadService: squadService,
+            userProfileService: userProfileService
+        ))
         _viewModel = StateObject(wrappedValue: ProfileViewModel(
             authService: authService,
             userProfileService: userProfileService,
@@ -163,6 +211,16 @@ struct ProfileView: View {
                         onDone: { settingsSheet = nil }
                     )
                 }
+            }
+            .sheet(item: $badgesRoute) { _ in
+                BadgesSheet(progress: goalsViewModel.badges) { badgesRoute = nil }
+            }
+            .overlay { calendarPopup }
+            // "Today" moves at midnight with no snapshot to say so; the week
+            // catches up when the tab is next seen or the app comes back.
+            .onAppear(perform: goalsViewModel.refreshWeek)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { goalsViewModel.refreshWeek() }
             }
             .sheet(item: $presentedPlayer) { route in
                 PlayerProfileSheet(uid: route.uid, viewModel: friendsViewModel) {
@@ -408,6 +466,10 @@ struct ProfileView: View {
             profileFields
                 .padding(.top, Spacing.xl)
 
+        case .goals:
+            goalsContent
+                .padding(.top, Spacing.xl)
+
         case .friends:
             FriendsPaneContent(
                 viewModel: friendsViewModel,
@@ -535,6 +597,81 @@ struct ProfileView: View {
         }
     }
 
+    // MARK: - Goals pane
+
+    /// The goal and everything about it that Home's card leaves out
+    /// (2026-11-27): `ThisWeekCard` — the goal menu, the bar, the counts, the
+    /// streak and the day strip that opens the month — then `NextBadgeCard`,
+    /// whose "All badges ›" opens the catalog. Both moved here from Home
+    /// unchanged, so what they show and how they're tested didn't move.
+    ///
+    /// Not until the games listener answers, the rule Home keeps: until then,
+    /// each card's shape.
+    private var goalsContent: some View {
+        VStack(alignment: .leading, spacing: Spacing.section) {
+            if goalsViewModel.hasLoaded {
+                ThisWeekCard(
+                    week: goalsViewModel.week,
+                    goal: goalsViewModel.weeklyGoal,
+                    streak: goalsViewModel.participationStreak,
+                    onSetGoal: goalsViewModel.setWeeklyGoal,
+                    onOpenMonth: openMonth
+                )
+                .transition(.opacity)
+
+                NextBadgeCard(progress: goalsViewModel.badges) {
+                    badgesRoute = BadgesRoute()
+                }
+                .transition(.opacity)
+            } else {
+                HomeCardSkeleton(rows: [(0.28, 12), (0.5, 36), (1, 10), (1, 44)])
+                    .transition(.opacity)
+                HomeCardSkeleton(rows: [(0.3, 12), (0.6, 44), (1, 8)])
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.animation(.swap, reduceMotion: reduceMotion), value: goalsViewModel.hasLoaded)
+    }
+
+    /// The week strip's way into the month popup.
+    private func openMonth() {
+        withAnimation(Motion.animation(.snap, reduceMotion: reduceMotion)) {
+            calendarMonth = calendar.open()
+        }
+    }
+
+    /// The month, as one box over a dimmed screen with an X; the backdrop
+    /// closes it too. Moved from Home with the strip, unchanged: two
+    /// insertions, so the backdrop fades and the card settles in on
+    /// `Motion.present`.
+    private var calendarPopup: some View {
+        ZStack {
+            if calendarMonth != nil {
+                Color.hooprBackdrop
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: closeCalendar)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
+
+            if calendarMonth != nil {
+                RunCalendarPopup(
+                    page: calendar.page,
+                    onPage: calendar.showMonth(offset:),
+                    onRetry: calendar.retry,
+                    onClose: closeCalendar
+                )
+                .transition(Motion.present(reduceMotion: reduceMotion))
+            }
+        }
+    }
+
+    private func closeCalendar() {
+        withAnimation(Motion.animation(.snap, reduceMotion: reduceMotion)) {
+            calendarMonth = nil
+        }
+    }
+
     #if DEBUG
     /// The way into the component gallery (UI revamp Phase 6): the build's
     /// version, tapped three times. **Debug builds only** — the caption and the
@@ -631,6 +768,10 @@ struct ProfileView: View {
         courtService: CourtService(),
         friendService: FriendService(authService: authService),
         squadService: SquadService(authService: authService),
+        gameService: GameService(authService: authService),
+        seasonGameService: SeasonGameService(authService: authService),
+        goalStore: WeeklyGoalStore(),
+        pane: .constant(.goals),
         onOpenInbox: {}
     )
 }

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Home's "Next badge" card (the Home redesign, 2026-11-11): the badge you're
-/// closest to, how far off it is, and the ones you already have.
+/// The "Next badge" card (the Home redesign, 2026-11-11; on the Profile tab's
+/// Goals pane since 2026-11-27): the badge you're closest to, how far off it
+/// is, and the ones you already have.
 ///
 /// - **Header:** "Next badge" opposite "All badges ›", which opens
 ///   `BadgesSheet`.

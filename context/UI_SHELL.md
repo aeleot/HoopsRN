@@ -4,10 +4,11 @@
 `hoopr/Views/LoginView.swift`, `hoopr/Views/Profile/`, `hoopr/Views/Games/`,
 `hoopr/Views/Tabs/LocalRunsTab.swift`, `hoopr/Views/Tabs/HomeTab.swift`,
 `hoopr/Views/Tabs/TonightNearbyPreview.swift`,
+`hoopr/Views/Tabs/GoalCard.swift`,
 `hoopr/Views/Tabs/ThisWeekCard.swift`, `hoopr/Views/Tabs/YourGameGrid.swift`,
 `hoopr/Views/Tabs/NextBadgeCard.swift`, `hoopr/Views/Tabs/BadgesSheet.swift`,
 `hoopr/Views/Tabs/RunCalendarPopup.swift`,
-`hoopr/ViewModels/HomeViewModel.swift`,
+`hoopr/ViewModels/HomeViewModel.swift`, `hoopr/ViewModels/GoalsViewModel.swift`,
 `hoopr/ViewModels/RunCalendarViewModel.swift`, `hoopr/Views/Friends/`,
 `hoopr/Views/Components/ErrorBanner.swift`,
 `hoopr/Views/Components/InboxButton.swift`,
@@ -40,6 +41,7 @@ RootView                    switches on RootViewModel.destination
                  │   └── Profile tab → ProfileView
                  │       ├── top bar: handle-on-scroll · inbox
                  │       ├── Profile pane  (identity + field rows)
+                 │       ├── Goals pane    (This week card + Next badge card)
                  │       └── Friends pane  (search + friends list)
                  ├── .sheet(item:) InboxSheet   ← every tab's InboxButton,
                  │                                any tapped notification
@@ -211,10 +213,11 @@ baseline, and scrolled away with the page rather than pinned:
 - **With a run booked:** the day label ("Tonight", "Tomorrow", the weekday)
   over the tip-off time as the screen's numeral, the court (`CourtTitle`, which
   wraps and never truncates), then a detail line — your standing as a
-  `RunStatus` badge on the band's 8% wash, spots left, distance — with an arrow
-  at its trailing end.
-- **With nothing booked:** "No run tonight" and one line on what to do, with
-  the same arrow at that line's end. **No button** since 2026-10-05 (the
+  `RunStatus` badge on the band's 8% wash, spots left, distance — with a
+  chevron at its trailing end (an arrow until 2026-11-27; every Home card that
+  goes somewhere now ends in the same `chevron.right`).
+- **With nothing booked:** "No run tonight" over "Join one or start your
+  own.", with the same chevron at that line's end. **No button** since 2026-10-05 (the
   user's call): "Find a court" opened the map with nothing selected, which the
   "Tonight nearby" map preview below now does, and a filled button in the band
   competed with the answer. The band is shorter for it than its loading
@@ -222,7 +225,7 @@ baseline, and scrolled away with the page rather than pinned:
   booked it shrinks once when the listener answers.
 - **The whole band opens Runs** (the user's call, 2026-09-24), wherever it is
   pressed — the inbox button excepted, which keeps its own destination. The
-  arrow is the cue; it replaced a "Your runs ›" line whose words were the only
+  chevron is the cue; it replaced a "Your runs ›" line whose words were the only
   target. In both states the answer is also one VoiceOver element that opens
   Runs.
 - **Ground:** the brand orange at the band's own luminance rising from the
@@ -255,29 +258,59 @@ on now outranks the goal and the badges, which are about your history.
   (`HomeViewModel.excludingBookedCourt`). A booked court with other runs today
   stays, and a booked run on another day drops nothing. **If the booked court
   was the whole list, the list stays as it was**: emptied, the section would
-  switch to the preview, "Nothing on nearby yet", beside a band saying you're
+  switch to the preview, "No runs yet", beside a band saying you're
   playing tonight. The live account on 2026-10-09 was exactly that case, so it
   still shows its one row.
-- **This week** — `ThisWeekCard` (`Views/Tabs/`), shown once the games
+- **Goals** — under a "Goals" heading drawn outside the card like the other
+  two sections' (one `HomeTab.sectionHeading`), `GoalCard` (`Views/Tabs/`,
+  2026-11-27), shown once the games
   listener has answered; until then a `HomeCardSkeleton` at its shape, which
   cross-fades into it (the band's "loading is not emptiness", kept for the
-  cards). See "This week and Your game" below.
+  cards). See "The goal card" below.
 - **Your game** — `YourGameGrid`, four numbers at once. Hidden with no
   completed run and no squad.
 - **No friend-request row.** It was removed with the redesign; the inbox
   button's red count (unchanged, on every tab) is what says a request is
   waiting.
-- **Next badge** — `NextBadgeCard`, shown once the games listener has
-  answered: the badge you're closest to, and the ones you have. "All badges ›"
-  opens `BadgesSheet`. See "Badges" below.
+- **No badge card, no week strip** (2026-11-27). `ThisWeekCard` and
+  `NextBadgeCard` moved, unchanged, to the Profile tab's Goals pane, with the
+  month popup and `BadgesSheet`; their sections below still describe them.
+
+**The goal card** (2026-11-27, at the user's request — `ThisWeekCard` "just
+did not flow": a goal menu, a headline, a segmented bar, counts, a streak and
+a day strip, in one card). **One line and a bar** since the cleanup the same
+day — the heading moved out of the card (it had been an orange "Goals" beside
+an orange "See my goals ›"), and the line stopped saying the goal twice:
+
+- **"1 of 2 runs this week"** (headline; the count primary, the rest
+  secondary — `GoalCard.progressText`) with a secondary-colour chevron
+  opposite, over one continuous `hooprBrandAccent` bar on a `hooprFill` track, filled to
+  `GoalCard.fraction` (done ÷ goal, clamped to 0…1, empty at zero rather
+  than a sliver). A met goal gets a check before the line. The bar is
+  decoration — the numbers say it — so it's hidden from VoiceOver; it fills
+  in once on appear, a still frame under Reduce Motion.
+
+**The whole card is one button** into the Goals pane: `HomeTab.onOpenGoals`
+hands up to `MainTabView`, which sets its `profilePane` to `.goals` and
+switches to the Profile tab. VoiceOver hears one element, "Goals. 2 runs this
+week, 1 of 2 done" (", goal met" when it is), hint "Opens your goals". Both
+rows drop their trailing half under the leading one at the accessibility
+sizes rather than breaking a word — the line wraps, the chevron holds. The goal is set only on
+the Goals pane; the card reads it. `GoalCardTests` pins the words, the
+fraction and the shared store.
+
+**One `WeeklyGoalStore` for the app.** `MainTabView` owns it (`@StateObject`)
+and hands it to `HomeTab` (→ `HomeViewModel`) and `ProfileView`
+(→ `GoalsViewModel`). Two stores over the same `UserDefaults` key wouldn't
+hear each other: a goal set on Profile wouldn't reach Home's card until
+relaunch.
 
 **The empty "Tonight nearby" is a live map, not a sentence** (2026-10-05).
 `TonightNearbyPreview` (`Views/Tabs/`) replaced "Nothing scheduled anywhere
 today. Be the first.", which left everything under the band an empty page. It
 is one card and one button — the whole card opens the map with nothing
 selected, which the band's "Find a court" button did until this replaced it —
-and one VoiceOver element ("Nothing on
-nearby yet", hint "Opens the map.").
+and one VoiceOver element (hint "Opens the map.").
 
 - **The map** is a SwiftUI `Map` of the nearest
   `HomeViewModel.previewCourtLimit` (5) courts — `nearestCourts(to:in:limit:)`,
@@ -297,11 +330,18 @@ nearby yet", hint "Opens the map.").
   the system's blue dot, which would claim a fix the fallback doesn't have).
   The three Long Meadow Park courts share a spot, so Durham's five draw as
   three dots.
-- **Ghost rows** under a scrim of the card's own surface: the hot-court row's
-  shape in skeleton bars (`hooprHoverFill`), with faded heat-ramp dots. **No
-  real names and no numbers** — a real court beside a made-up count would read
-  as a real run. The copy below sits on the plain surface, so primary and
-  secondary text are pairings already asserted; nothing is drawn on map tiles.
+- **The two nearest courts, by name, under the map** (2026-11-27 cleanup —
+  they replaced skeleton "ghost" rows, which beside the empty-state copy read
+  as a card still loading). The hot-court row's shape: the no-runs dot, name
+  over city, and the **distance** where a count would be — never a number of
+  runs, so nothing reads as a run that isn't on. A scrim of the card's surface
+  fades the map into them; they and the copy sit on the plain surface, so
+  every pairing is already asserted and nothing is drawn on map tiles.
+- **One line of copy:** "No runs yet" opposite an accent "Open map ›". It was
+  "Nothing on nearby yet / Open the map to find a court and start a run.",
+  which repeated the band's "No run tonight" two inches above it. VoiceOver
+  hears one element: "No runs nearby yet", then each listed court and its
+  distance (`TonightNearbyPreview.spokenSummary`).
 - **It moves, ambiently** — see Motion below: the map wanders on
   `Motion.Drift` and the dots ping on `Motion.Glow`'s clock in their own
   colour, not `CourtGlowHalo`'s, which means "busy".
@@ -352,9 +392,11 @@ decisions):
   key `weeklyRunGoal`, default 2, clamped 1–7). No profile field, no write, no
   rules change.
 - **Your game is a static grid** (decision 1) on the scoreboard's screen
-  (`ScoreboardHousing`): Runs (the profile's lifetime count), Courts (distinct
+  (`ScoreboardHousing`): Runs (the profile's lifetime count, "all time"
+  under it — the label already says "runs", 2026-11-27), Courts (distinct
   courts in `completedGames`, with "N nearby to try" — unplayed dataset courts
-  within 5 mi of `homeLocation`), Hosted (`completedGames` you host), Squad
+  within 5 mi of `homeLocation`), Hosted (`completedGames` you host, also "all time"; VoiceOver keeps the
+  full "5 runs you hosted"), Squad
   (the confirmed record at the numeral tier, the crest once loaded; "—" and
   "No squad yet" without one). Two columns, one from `.xxLarge`. With no
   completed run, a loaded squad record shows alone; with neither, hidden.
@@ -1009,8 +1051,8 @@ closes the sheet, and anything stacked under it, and selects the Runs tab.
 
 ## `ProfileView`
 
-**Two panes, one screen.** A `Pane` enum — `.profile`, `.friends` — behind two
-labels with a sliding accent underline (the map list's Now / Nearby / Saved
+**Three panes, one screen.** A `Pane` enum — `.profile`, `.goals`,
+`.friends` — behind three labels with a sliding accent underline (the map list's Now / Nearby / Saved
 treatment; it was an orange pill on a grey track until the revamp). The pairing isn't arbitrary: both panes answer "who am I in
 this app", one about your own settings and one about the people attached to
 them, and it's what lets a friend request be visible from the same place you go
@@ -1018,6 +1060,20 @@ to change your home court. The screen holds **two view models** for that reason,
 `ProfileViewModel` and `FriendsViewModel`, both `@StateObject` — the friends one
 lives here rather than in the pane so search text and results survive a trip
 through the Profile pane and back.
+
+**The Goals pane** (2026-11-27) is what Home's goal card opens: `ThisWeekCard`
+(the goal menu — the one place the goal is set — the bar, counts, streak and
+the day strip that opens the month popup), then `NextBadgeCard`, whose
+"All badges ›" opens `BadgesSheet`. Both moved from Home unchanged. Its data is
+`GoalsViewModel` — **read-only, no Firestore read**: it reshapes
+`GameService`'s completed and queued games, the profile's count and streak,
+and the squad's season games through the same pure functions Home uses
+(`WeekProgress.make`, `HomeViewModel.badgeInputs`), and the participation-stats
+write stays in `HomeViewModel`. `RunCalendarViewModel` moved here from Home
+with the strip, so the app still holds one and its month fetch isn't doubled.
+The selected pane is a `@Binding` owned by `MainTabView` (`profilePane`), so
+Home can open the tab on Goals. The week refreshes on appear and on return to
+the foreground, as Home's did.
 
 **One scroll view owns the whole page:**
 

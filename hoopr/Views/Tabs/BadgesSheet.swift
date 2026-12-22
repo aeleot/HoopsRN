@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Every badge, earned or not, with where you stand on each — what Home's
-/// "All badges ›" opens (the Home redesign, 2026-11-11).
+/// Every badge, earned or not, with where you stand on each — what the Goals
+/// pane's "All badges ›" opens (the Home redesign, 2026-11-11; on Profile
+/// since 2026-11-27).
 ///
 /// One list in catalog order (`Badge.all`), under a line saying how many are
 /// earned. An earned row is lit — the symbol in the accent, a check at the
